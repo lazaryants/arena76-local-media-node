@@ -195,7 +195,22 @@ for (const [i,name] of cameraNames.entries()) {
 }
 function closeEditor() {
     editor.hidden=true; editor.reset(); editSlot=null;
+    byId("destinationURL").value="";
 }
+function syncURLMode() {
+    const replace=editSlot===null||byId("replaceDestinationURL").checked;
+    const url=byId("destinationURL");
+    byId("destinationURLMode").hidden=editSlot===null;
+    byId("destinationURLField").hidden=!replace;
+    url.disabled=!replace;
+    url.required=replace;
+    if (!replace) url.value="";
+    byId("destinationHint").textContent=replace
+        ? "Enter the full publish URL including the stream key. The saved URL will not be displayed again."
+        : "The existing URL and stream key are saved securely and will remain unchanged.";
+}
+byId("keepDestinationURL").addEventListener("change",syncURLMode);
+byId("replaceDestinationURL").addEventListener("change",syncURLMode);
 function openEditor(item=null) {
     if (!allowed() || customBusy) return;
     editSlot=item?.slot ?? null;
@@ -203,8 +218,9 @@ function openEditor(item=null) {
     byId("destinationName").value=item?.name ?? "";
     byId("destinationCamera").value=String(item?.camera ?? 1);
     byId("destinationURL").value="";
-    byId("destinationURL").required=!item;
-    byId("destinationHint").textContent=item?"Leave URL blank to keep the current key and address.":"Enter full publish URL, including the stream key. Saved destinations start disabled.";
+    byId("keepDestinationURL").checked=!!item;
+    byId("replaceDestinationURL").checked=!item;
+    syncURLMode();
     editor.hidden=false; byId("destinationName").focus();
 }
 function renderCustom(items) {
@@ -270,7 +286,11 @@ async function customAction(payload,confirmAction=true) {
 }
 editor.addEventListener("submit",event=>{
     event.preventDefault();
-    const config={name:byId("destinationName").value,camera:Number(byId("destinationCamera").value),url:byId("destinationURL").value.trim()};
+    if (!allowed()||customBusy) return;
+    const replace=editSlot===null||byId("replaceDestinationURL").checked;
+    const url=replace?byId("destinationURL").value.trim():"";
+    if (replace&&!url) { message("Enter the new full publish URL and key.",true); return; }
+    const config={name:byId("destinationName").value,camera:Number(byId("destinationCamera").value),url};
     byId("destinationURL").value="";
     customAction(editSlot===null?{op:"create",config}:{op:"edit",slot:editSlot,config},false);
 });

@@ -1151,3 +1151,9 @@ video {
 .destination-form label {display:grid;gap:5px;font-size:13px;}
 .destination-form input,.destination-form select {padding:9px;border:1px solid var(--border);border-radius:6px;background:var(--surface-raised);color:var(--text);font:inherit;}
 #customList .restream-button {margin:3px;}
+
+/* Explicit edit mode: saved publish credentials are not sent to the browser. */
+.destination-form fieldset {border:1px solid var(--border);border-radius:6px;padding:10px;min-width:0;}
+.destination-form fieldset[hidden],.destination-form label[hidden] {display:none;}
+.destination-form .restream-auto {display:flex;align-items:center;gap:8px;}
+.destination-form .restream-auto input[type="radio"] {width:16px;height:16px;padding:0;flex:0 0 auto;}
