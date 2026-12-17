@@ -5,11 +5,13 @@ window.arenaSession = fetch("/api/session",{cache:"no-store"}).then(async r=>{
     const data=await r.json();
     if(!data.authenticated||!data.csrf_token)throw Error("Invalid session");
     if(window.arenaThemeSetAccount)window.arenaThemeSetAccount(data.username);
+    const identity=document.getElementById("accountName");
+    if(identity)identity.textContent=data.username;
     const slot=document.querySelector(".account-slot");
     if(slot){
         const form=document.createElement("form");form.method="post";form.action="/logout";form.className="portal-logout";
         const input=document.createElement("input");input.type="hidden";input.name="csrf_token";input.value=data.csrf_token;
-        const button=document.createElement("button");button.type="submit";button.textContent="Logout";
+        const button=document.createElement("button");button.type="submit";button.className="account-action";button.textContent="Logout";
         form.append(input,button);slot.append(form);
     }
     return data;

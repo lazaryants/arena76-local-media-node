@@ -97,10 +97,12 @@ async function refresh(){
         const d=await r.json();
         if(seen!==epoch)return;
         if(!r.ok||!d.ok||!Array.isArray(d.items))throw Error();
+        const roleChanged=role!==d.role;
         role=d.role;
+        if(roleChanged)initRestreamLayout();
         $("accountName").textContent=role;
         $("remoteNav").hidden=role!=="admin";
-        $("monitorNav").href=role==="admin"?"/monitoring":"#monitoring";
+        $("monitorNav").href="/monitoring";
         $("pageTitle").textContent=role==="volleyball"?"Трансляции — Волейбол":role==="curling"?"Трансляции — Керлинг":"Трансляции — Все площадки";
         updateView();
         available=true;render(d.items);
@@ -137,8 +139,34 @@ $("selectAll").onclick=()=>{for(const i of rows)if(i.configured)chosen.add(i.slo
 $("clear").onclick=()=>{chosen.clear();controls()};
 $("start").onclick=()=>action("start");$("stop").onclick=()=>action("stop");
 
+function initRestreamLayout(){
+    const buttons=[...document.querySelectorAll("[data-restream-columns]")];
+    const key="arena-restream-columns:"+role;
+    const fallback=role==="curling"?"2":role==="volleyball"?"3":"4";
+    function apply(value){
+        const columns=["1","2","3","4"].includes(value)?value:fallback;
+        $("cards").dataset.columns=columns;
+        for(const b of buttons){
+            const active=b.dataset.restreamColumns===columns;
+            b.classList.toggle("active",active);
+            b.setAttribute("aria-pressed",String(active));
+        }
+    }
+    let saved=null;
+    try{saved=localStorage.getItem(key)}catch(_){}
+    apply(saved);
+    for(const b of buttons){
+        b.disabled=false;
+        b.onclick=()=>{
+            const value=b.dataset.restreamColumns;
+            apply(value);
+            try{localStorage.setItem(key,value)}catch(_){}
+        };
+    }
+}
 function updateView(){
-    const view=location.hash==="#remote"&&role==="admin"?"remote":location.hash==="#monitoring"&&role!=="admin"?"monitoring":"broadcast";
+    if(role&&location.hash==="#monitoring"){location.replace("/monitoring");return;}
+    const view=location.hash==="#remote"&&role==="admin"?"remote":"broadcast";
     $("broadcastSection").hidden=view==="remote";
     $("remoteSection").hidden=view!=="remote";
     document.body.classList.toggle("monitor-only",view==="monitoring");

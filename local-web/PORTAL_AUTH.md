@@ -33,3 +33,13 @@ files, verifies the auth socket as root and www-data, waits for the nginx
 reload, prints HTTP status checks and verifies camera scopes and CSRF.
 No password re-entry. On failure it logs the failing stage and attempts
 rollback. Existing media services are untouched.
+
+## Shared Monitoring and layout update
+For the installed Flask portal, run tests then sudo bash deploy/update-portal-layout.sh.
+All three accounts use the original Monitoring page. The Flask status proxy filters
+camera data on the server and excludes global host metrics for sports accounts;
+HLS and JPEG authorization allow only the user's cameras. Monitoring and Restreams
+remember columns separately per account (admin 4, volleyball 3, curling 2 by default).
+The existing Arena76 Remote layout and actions are unchanged. Only the auth service
+and nginx reload are needed. The old port 80 monitor remains an intentionally
+unrestricted LAN fallback until it is retired.

@@ -1,14 +1,40 @@
 """Flask authorization adapted from Arena RTMP Node (see PORTAL_AUTH.md)."""
+import json
 import os
 import re
 import secrets
 from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
+from urllib.request import build_opener, ProxyHandler
 from flask import Flask, jsonify, redirect, render_template, request, session
 from portal_access_control import UserStore, UserStoreError
 
 SCOPES = {"admin": set(range(1,9)), "volleyball": set(range(1,7)), "curling": {7,8}}
+
+
+def read_monitoring():
+    opener=build_opener(ProxyHandler({}))
+    with opener.open("http://127.0.0.1:8088/api/status",timeout=8) as response:
+        data=json.loads(response.read(1024*1024))
+    if not isinstance(data,dict) or not isinstance(data.get("cameras"),list):
+        raise ValueError("Invalid monitoring snapshot")
+    return data
+
+
+def scoped_monitoring(data, username):
+    if username=="admin":
+        return data
+    # Return only the local camera metrics needed by Monitoring.
+    fields=("id","name","path","source_ready","worker","worker_substate",
+            "restarts","ready_time","inbound_bytes","tracks","resolution",
+            "encoder","h264","nvenc","preview_age")
+    cameras=[]
+    for item in data["cameras"]:
+        if type(item.get("id")) is int and item["id"] in SCOPES[username]:
+            cameras.append({key:item[key] for key in fields if key in item})
+    return {**{key:data.get(key) for key in ("version","mediamtx","sample_time","api_available")},
+            "cameras":cameras}
 
 
 def create_app(users_file, secret):
@@ -94,6 +120,16 @@ def create_app(users_file, secret):
         return jsonify(authenticated=True,username=account["username"],role=account["role"],
                        csrf_token=csrf_token(),cameras=sorted(SCOPES[account["username"]]))
 
+    @app.get("/api/status")
+    def monitoring_status():
+        account=current_web_user()
+        if not account:
+            return jsonify(ok=False),401
+        try:
+            return jsonify(scoped_monitoring(read_monitoring(),account["username"]))
+        except (OSError,ValueError,KeyError,TypeError,AttributeError):
+            return jsonify(ok=False,error="Monitoring unavailable"),503
+
     @app.get("/_authorize")
     def authorize():
         account=current_web_user()
@@ -105,16 +141,18 @@ def create_app(users_file, secret):
         if method not in ("GET","HEAD","POST"):
             return "",403
         # Deny by default, including direct access to other sports' media.
-        if path in ("/","/api/operator"):
+        if path in ("/","/api/operator","/monitoring","/api/status"):
             pass
-        elif path in ("/monitoring","/api/status","/api/remote"):
+        elif path=="/api/remote":
             if username!="admin":
                 return "",403
         elif (m:=re.fullmatch(r"/preview/([1-8])\.jpg",path)):
             if int(m[1]) not in SCOPES[username]:
                 return "",403
-        elif re.fullmatch(r"/(?:volleyball[1-6]|curling[12])(?:-h264)?/.*",path):
-            if username!="admin":
+        elif (m:=re.fullmatch(r"/(volleyball([1-6])|curling([12]))(?:-h264)?/([A-Za-z0-9_.-]*(?:/[A-Za-z0-9_.-]+)*)",path)):
+            camera=int(m[2]) if m[2] else int(m[3])+6
+            # Reject ambiguous paths before nginx forwards normalized URIs.
+            if camera not in SCOPES[username] or any(part in (".","..") for part in m[4].split("/")):
                 return "",403
         else:
             return "",403

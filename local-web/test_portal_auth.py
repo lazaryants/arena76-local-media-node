@@ -47,7 +47,12 @@ class PortalTests(unittest.TestCase):
         csrf=self.sign_in("volleyball")
         self.assertEqual(self.auth("/preview/1.jpg?t=1").status_code,204)
         self.assertEqual(self.auth("/preview/7.jpg").status_code,403)
-        self.assertEqual(self.auth("/monitoring").status_code,403)
+        self.assertEqual(self.auth("/monitoring").status_code,204)
+        self.assertEqual(self.auth("/api/status").status_code,204)
+        self.assertEqual(self.auth("/volleyball1-h264/index.m3u8").status_code,204)
+        self.assertEqual(self.auth("/curling1-h264/index.m3u8").status_code,403)
+        self.assertEqual(self.auth("/volleyball1/../curling1/index.m3u8").status_code,403)
+        self.assertEqual(self.auth("/volleyball1/%2e%2e/curling1/index.m3u8").status_code,403)
         self.assertEqual(self.auth("/api/remote","POST",csrf).status_code,403)
         response=self.auth("/api/operator","POST",csrf)
         self.assertEqual(response.status_code,204)
@@ -63,3 +68,26 @@ class PortalTests(unittest.TestCase):
             csrf=sess["csrf_token"]
         self.client.post("/login",data={"username":"admin","password":"wrong","csrf_token":csrf})
         self.assertEqual(self.client.get("/api/session").status_code,401)
+
+    def test_monitor_status_filtered_on_server(self):
+        from unittest.mock import patch
+        snapshot={"version":"0.5.2","host":{"private":"host"},"sample_time":1,
+                  "mediamtx":"active","api_available":True,
+                  "cameras":[{"id":i,"name":str(i),"preview_age":1,
+                              "relay":{"state":"active"},"unknown":"private"} for i in range(1,9)]}
+        with patch("portal_auth.read_monitoring",return_value=snapshot):
+            self.assertEqual(self.client.get("/api/status").status_code,401)
+            for user,ids in (("volleyball",list(range(1,7))),("curling",[7,8]),("admin",list(range(1,9)))):
+                self.sign_in(user)
+                result=self.client.get("/api/status")
+                self.assertEqual(result.status_code,200)
+                self.assertEqual([i["id"] for i in result.json["cameras"]],ids)
+                if user!="admin":
+                    self.assertNotIn("host",result.json)
+                    self.assertNotIn("relay",result.json["cameras"][0])
+                    self.assertNotIn("unknown",result.json["cameras"][0])
+                else:
+                    self.assertEqual(result.json,snapshot)
+                with self.client.session_transaction() as sess:
+                    csrf=sess["csrf_token"]
+                self.client.post("/logout",data={"csrf_token":csrf})

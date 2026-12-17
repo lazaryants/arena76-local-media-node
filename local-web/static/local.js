@@ -37,12 +37,12 @@ function cardFor(camera) {
     if (!cards.size) grid.replaceChildren();
     const card = document.createElement("article");
     card.className = "stream-card";
-    card.innerHTML = '<div class="stream-card-header"><div class="stream-title"><span class="stream-emoji"></span><span class="stream-name"></span></div><span class="status stale">Unknown</span></div><div class="video-container"><img alt="" style="width:100%;height:100%;object-fit:contain"><span class="preview-message" style="position:absolute;inset:0;display:grid;place-items:center;color:#fff;text-align:center;padding:12px">Preview unavailable</span></div><div class="stream-details"><div class="detail-panel"><div class="panel-title">Local input</div><div class="tech-row"><span class="tech-label">MediaMTX path</span><span class="tech-value path"></span></div><div class="tech-row"><span class="tech-label">Source</span><span class="tech-value source"></span></div></div><div class="detail-panel"><div class="panel-title">Encoder / preview</div><div class="tech-row"><span class="tech-label">Worker</span><span class="tech-value worker"></span></div><div class="tech-row"><span class="tech-label">JPEG age</span><span class="tech-value age"></span></div><div class="tech-row"><span class="tech-label">VPS delivery</span><span class="tech-value">Not verified</span></div></div></div>';
+    card.innerHTML = '<div class="stream-card-header"><div class="stream-title"><span class="stream-emoji"></span><span class="stream-name"></span></div><span class="status stale">Unknown</span></div><div class="video-container"><img alt="" style="width:100%;height:100%;object-fit:contain"><span class="preview-message" style="position:absolute;inset:0;display:grid;place-items:center;color:#fff;text-align:center;padding:12px">Preview unavailable</span></div><div class="stream-details"><div class="detail-panel"><div class="panel-title">Local input</div><div class="tech-row"><span class="tech-label">MediaMTX path</span><span class="tech-value path"></span></div><div class="tech-row"><span class="tech-label">Source</span><span class="tech-value source"></span></div></div><div class="detail-panel"><div class="panel-title">Encoder / preview</div><div class="tech-row"><span class="tech-label">Worker</span><span class="tech-value worker"></span></div><div class="tech-row"><span class="tech-label">JPEG age</span><span class="tech-value age"></span></div><div class="tech-row remote-monitor-detail"><span class="tech-label">VPS delivery</span><span class="tech-value">Not verified</span></div></div></div>';
     const inputPanel = card.querySelector(".detail-panel");
     const workerPanel = card.querySelectorAll(".detail-panel")[1];
     function detail(panel, label, cls) {
         const row = document.createElement("div");
-        row.className = "tech-row";
+        row.className = "tech-row" + (["relay","uploader"].includes(cls)?" remote-monitor-detail":"");
         const key = document.createElement("span");
         key.className = "tech-label";
         key.textContent = label;
@@ -246,7 +246,7 @@ async function refresh() {
         const response = await (window.arenaApi || fetch)("/api/status", {cache: "no-store", signal: AbortSignal.timeout(12000)});
         if (!response.ok) throw Error("Status unavailable");
         const data = await response.json();
-        node.textContent = "MediaMTX: " + data.mediamtx + " · API: " + (data.api_available ? "available" : "unavailable") + " · VPS delivery not verified";
+        node.textContent = "MediaMTX: " + data.mediamtx + " · API: " + (data.api_available ? "available" : "unavailable") + (document.body.classList.contains("scoped-monitor")?"":" · VPS delivery not verified");
         sample = data;
         showHost(data.host, previous?.host, data.sample_time - previous?.sample_time);
         data.cameras.forEach(refreshCamera);
@@ -274,20 +274,24 @@ function readPreference(key, fallback) {
     try { return localStorage.getItem(key) ?? fallback; } catch (_) { return fallback; }
 }
 function writePreference(key,value) { try { localStorage.setItem(key,value); } catch (_) {} }
-const layoutPrefix = location.port === "8443" ? "arena-admin-" : "arena-local-";
+let layoutPrefix = "arena-local-";
+let defaultColumns = "4";
 function setDetails(hidden) {
     grid.classList.toggle("details-hidden",hidden);
     toggle.textContent = hidden ? "Show details" : "Hide details";
     toggle.setAttribute("aria-pressed", String(hidden));
 }
 function setColumns(value) {
-    const columns = ["1","2","3","4"].includes(value) ? value : "4";
+    const columns = ["1","2","3","4"].includes(value) ? value : defaultColumns;
     grid.classList.remove("columns-1","columns-2","columns-3","columns-4");
     grid.classList.add("columns-" + columns);
     document.querySelectorAll("[data-columns]").forEach(b => b.classList.toggle("active",b.dataset.columns===columns));
 }
-setDetails(readPreference(layoutPrefix+"details-hidden","false")==="true");
-setColumns(readPreference(layoutPrefix+"columns","4"));
+function loadLayout(){
+    setDetails(readPreference(layoutPrefix+"details-hidden","false")==="true");
+    setColumns(readPreference(layoutPrefix+"columns",defaultColumns));
+}
+loadLayout();
 toggle.addEventListener("click", () => {
     const hidden=!grid.classList.contains("details-hidden");
     setDetails(hidden);
@@ -301,5 +305,24 @@ document.getElementById("allLive").addEventListener("click", () => playback.forE
 document.getElementById("allPreview").addEventListener("click", () => playback.forEach(setLive => setLive(false)));
 document.getElementById("allH264").addEventListener("click", () => codecs.forEach(setCodec => setCodec("H264")));
 document.getElementById("allH265").addEventListener("click", () => codecs.forEach(setCodec => setCodec("H265")));
-refresh();
-setInterval(refresh, 3000);
+function startMonitoring(){
+    refresh();
+    setInterval(refresh,3000);
+}
+if(window.arenaSession){
+    window.arenaSession.then(account=>{
+        const username=account.username;
+        layoutPrefix="arena-"+username+"-";
+        defaultColumns=username==="curling"?"2":username==="volleyball"?"3":"4";
+        const admin=username==="admin";
+        const hostPanel=document.getElementById("monitorHostPanel");
+        const remoteNav=document.getElementById("monitorRemoteNav");
+        const title=document.getElementById("monitorTitle");
+        if(hostPanel)hostPanel.hidden=!admin;
+        if(remoteNav)remoteNav.hidden=!admin;
+        document.body.classList.toggle("scoped-monitor",!admin);
+        if(title)title.textContent=admin?"Live cameras Arena76":username==="volleyball"?"Мониторинг — Волейбол":"Мониторинг — Керлинг";
+        loadLayout();
+        startMonitoring();
+    }).catch(()=>{node.textContent="Session unavailable";});
+}else startMonitoring();
