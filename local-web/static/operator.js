@@ -86,6 +86,7 @@ async function refresh(){
         const d=await r.json();
         if(seen!==epoch)return;
         if(!r.ok||!d.ok||!Array.isArray(d.items))throw Error();
+        $("pageTitle").textContent=d.role==="volleyball"?"Трансляции — Волейбол":d.role==="curling"?"Трансляции — Керлинг":"Трансляции";
         available=true;render(d.items);
         if(!rows.length)message("Нет доступных камер.");
         else if($("message").textContent==="Загрузка…"||$("message").textContent==="Связь потеряна. Управление отключено.")message("Готово к управлению.");

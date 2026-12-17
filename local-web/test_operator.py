@@ -11,24 +11,24 @@ class OperatorTests(unittest.TestCase):
 
     def test_save_fixed_camera_and_no_autostart(self):
         with patch.object(ob,"states",return_value={ob.unit(1):self.quiet}),patch.object(ob,"save") as save:
-            ob.dispatch({"op":"save","slot":1,"url":self.config["url"]})
+            ob.dispatch({"role":"volleyball","op":"save","slot":1,"url":self.config["url"]})
             save.assert_called_once_with(1,self.config)
             for req in ({"op":"save","slot":9,"url":self.config["url"]},
                         {"op":"save","slot":True,"url":self.config["url"]},
                         {"op":"save","slot":1,"url":"file:///etc/passwd"},
                         {"op":"save","slot":1,"url":""}):
                 with self.assertRaises(ob.admin.Rejected):
-                    ob.dispatch(req)
+                    ob.dispatch({**req,"role":"volleyball"})
 
     def test_edit_running_refused(self):
         with patch.object(ob,"states",return_value={ob.unit(1):{**self.quiet,"ActiveState":"active"}}),patch.object(ob,"save") as save:
             with self.assertRaises(ob.admin.Rejected):
-                ob.dispatch({"op":"save","slot":1,"url":self.config["url"]})
+                ob.dispatch({"role":"volleyball","op":"save","slot":1,"url":self.config["url"]})
             save.assert_not_called()
 
     def test_actions_strict_and_configured(self):
         with patch.object(ob,"configs",return_value={1:self.config}),patch.object(ob.admin,"run") as run:
-            ob.dispatch({"op":"start","slots":[1]})
+            ob.dispatch({"role":"volleyball","op":"start","slots":[1]})
             run.assert_called_once_with("--no-block","start","arena-operator-stream@1.service")
             run.reset_mock()
             for req in ({"op":"start","slots":[1,2]},{"op":"enable","slots":[1]},
@@ -36,19 +36,24 @@ class OperatorTests(unittest.TestCase):
                         {"op":"start","slots":["1"]},{"op":"start","slots":[1],"unit":"mediamtx"},
                         {"op":"stop","slots":[9]}):
                 with self.assertRaises(ob.admin.Rejected):
-                    ob.dispatch(req)
+                    ob.dispatch({**req,"role":"volleyball"})
             run.assert_not_called()
-            ob.dispatch({"op":"stop","slots":[1,2]})
+            ob.dispatch({"role":"volleyball","op":"stop","slots":[1,2]})
             run.assert_called_once_with("--no-block","stop","arena-operator-stream@1.service","arena-operator-stream@2.service")
 
-    def test_list_all_eight_no_secret(self):
+    def test_list_role_no_secret(self):
         with patch.object(ob,"configs",return_value={1:self.config}),patch.object(ob,"states",return_value={ob.unit(1):self.quiet}),patch.object(ob,"rates",return_value={}):
-            d=ob.dispatch({"op":"list"})
-            self.assertEqual(len(d["items"]),8)
+            d=ob.dispatch({"role":"volleyball","op":"list"})
+            self.assertEqual([i["camera"] for i in d["items"]],list(range(1,7)))
             self.assertTrue(d["items"][0]["configured"])
             self.assertFalse(d["items"][1]["configured"])
-            self.assertNotIn("secret",str(d))
-            self.assertNotIn("url",str(d))
+            curling=ob.dispatch({"role":"curling","op":"list"})
+            self.assertEqual([i["camera"] for i in curling["items"]],[7,8])
+            for response in (d,curling):
+                self.assertNotIn(self.config["url"],str(response))
+                for item in response["items"]:
+                    self.assertNotIn("url",item)
+                    self.assertNotIn("key",item)
 
     def test_api_broker_no_arguments(self):
         with patch.object(ow.subprocess,"run") as run:
@@ -56,6 +61,22 @@ class OperatorTests(unittest.TestCase):
             run.return_value.stdout='{"ok":true}'
             self.assertTrue(ow.broker({"op":"list"})["ok"])
             self.assertEqual(run.call_args.args[0],["/usr/bin/sudo","-n",ow.BROKER])
+
+
+    def test_cross_role_broker_requests_refused(self):
+        with patch.object(ob,"states") as states, patch.object(ob,"save") as save, patch.object(ob.admin,"run") as run:
+            for role,slot in (("volleyball",7),("curling",1)):
+                for req in ({"op":"save","slot":slot,"url":self.config["url"]},
+                            {"op":"start","slots":[slot]},
+                            {"op":"stop","slots":[slot]}):
+                    with self.assertRaises(ob.admin.Rejected):
+                        ob.dispatch({**req,"role":role})
+            for role in ("operator","admin",None,[]):
+                with self.assertRaises(ob.admin.Rejected):
+                    ob.dispatch({"op":"list","role":role})
+            states.assert_not_called()
+            save.assert_not_called()
+            run.assert_not_called()
 
     def test_http_origin_identity_and_save(self):
         import http.client
@@ -74,7 +95,7 @@ class OperatorTests(unittest.TestCase):
                     return r.status
                 finally:
                     conn.close()
-            headers={"X-Arena-Operator":"operator","Origin":"https://192.168.1.205:8443","X-Arena-Action":"1","Content-Type":"application/json"}
+            headers={"X-Arena-Operator":"volleyball","Origin":"https://192.168.1.205:8443","X-Arena-Action":"1","Content-Type":"application/json"}
             payload={"op":"save","slot":1,"url":self.config["url"]}
             try:
                 with patch.object(ow,"broker",return_value={"ok":True}) as broker:
@@ -83,9 +104,16 @@ class OperatorTests(unittest.TestCase):
                     self.assertEqual(post({**headers,"X-Arena-Action":""},payload),403)
                     self.assertEqual(post(headers,{"op":"enable","slots":[1]}),400)
                     self.assertEqual(post(headers,{**payload,"slot":9}),400)
+                    self.assertEqual(post(headers,{**payload,"slot":7}),403)
+                    self.assertEqual(post(headers,{"op":"stop","slots":[1,7]}),403)
+                    self.assertEqual(post({**headers,"X-Arena-Operator":"curling"},payload),403)
+                    self.assertEqual(post(headers,{**payload,"role":"curling"}),400)
+                    self.assertEqual(post({**headers,"X-Arena-Operator":"operator"},payload),403)
                     broker.assert_not_called()
                     self.assertEqual(post(headers,payload),202)
-                    broker.assert_called_once_with(payload)
+                    broker.assert_called_once_with({**payload,"role":"volleyball"})
+                    self.assertEqual(post({**headers,"X-Arena-Operator":"curling"},{**payload,"slot":7}),202)
+                    broker.assert_called_with({**payload,"slot":7,"role":"curling"})
             finally:
                 httpd.shutdown()
                 thread.join(timeout=3)

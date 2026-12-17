@@ -18,6 +18,7 @@ from destinations import validate, read_config
 ROOT = Path("/etc/arena76/operator-streams")
 NAMES = {**{i: f"Volleyball {i}" for i in range(1,7)},
          **{i+6: f"Curling {i}" for i in range(1,3)}}
+ROLES = {"volleyball": frozenset(range(1,7)), "curling": frozenset((7,8))}
 
 
 def unit(slot):
@@ -108,13 +109,19 @@ def rates():
 def dispatch(req):
     if not isinstance(req,dict):
         raise admin.Rejected("Invalid request")
+    role=req.get("role")
+    if not isinstance(role,str) or role not in ROLES:
+        raise admin.Rejected("Unknown operator")
+    allowed=ROLES[role]
+    req={k:v for k,v in req.items() if k!="role"}
     op=req.get("op")
     if op=="list" and set(req)=={"op"}:
         current=configs()
-        status=states(NAMES)
+        status=states(sorted(allowed))
         traffic=rates() if current else {}
         rows=[]
-        for i,name in NAMES.items():
+        for i in sorted(allowed):
+            name=NAMES[i]
             info=status.get(unit(i),{})
             rows.append({"slot":i,"camera":i,"name":name,"configured":i in current,
                 "editable":admin.quiet(info) and info.get("UnitFileState") in ("disabled","static"),
@@ -122,10 +129,12 @@ def dispatch(req):
                 "substate":info.get("SubState","unknown"),
                 "bitrate":traffic.get((i,info.get("InvocationID"))) if info.get("ActiveState")=="active" else None,
                 "restarts":int(info["NRestarts"]) if info.get("NRestarts","").isdigit() else None})
-        return {"ok":True,"items":rows}
+        return {"ok":True,"role":role,"items":rows}
     if op=="save" and set(req)=={"op","slot","url"}:
         i=req["slot"]
         name=unit(i)
+        if i not in allowed:
+            raise admin.Rejected("Camera not permitted")
         # Refuse changes while active, starting, stopping, or externally enabled.
         info=states([i]).get(name,{})
         if not admin.quiet(info) or info.get("UnitFileState") not in ("disabled","static"):
@@ -139,6 +148,8 @@ def dispatch(req):
     if set(req)!={"op","slots"} or op not in ("start","stop"):
         raise admin.Rejected("Invalid operation")
     slots=selected_slots(req["slots"])
+    if not set(slots).issubset(allowed):
+        raise admin.Rejected("Camera not permitted")
     if op=="start":
         current=configs()
         if any(i not in current for i in slots):

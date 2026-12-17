@@ -4,9 +4,11 @@ Install after the 0.5.2 destination worker and admin broker:
     sudo bash deploy/install-operator.sh
 
 Browser URL: https://192.168.1.205:8443/ or https://studio.arena76.top:8443/
-Login operator; choose a unique password of at least six characters. No
-uppercase or special-character requirement. This is a LAN-only shared
-account. Never forward 8443 publicly. Use a stronger password for any
+Logins volleyball and curling; choose different passwords of at least six
+characters. No uppercase or special-character requirement. LAN-only accounts.
+Volleyball manages cameras 1–6; curling manages cameras 7–8. Both API and
+root broker enforce this mapping. Password hashes are stored in
+/etc/nginx/arena76-operator.htpasswd. Never forward 8443 publicly. Use a stronger password for any
 future remote access. HTTP Basic authentication is protected by HTTPS.
 Use a private browser window; close all private windows to clear its
 authentication cache.
@@ -20,14 +22,15 @@ exceptions. Never distribute private keys. Public CA certificate:
 Certificate renewal and password changes are manual. Initial installer
 is not idempotent. If a step fails, inspect output before retrying.
 
-The eight camera cards are permanently available, independent of
-administrator destinations. The sports broadcast manager obtains full
+Each account sees only its own six or two camera cards, independent of
+administrator destinations. The separate existing HTTP Monitoring page remains
+read-only and shows all cameras to the LAN. The sports broadcast manager obtains full
 publish URLs from VK (or another RTMP/RTMPS platform), pastes each URL
 into the corresponding card and saves it. The stored URL is never
 returned through API or printed to logs. Stop before replacement.
 Select configured cards and start/stop the group. No autostart.
-An operator manages only arena-operator-stream@1..8 and config files
-under root-only /etc/arena76/operator-streams. They cannot edit the
+An operator manages only the corresponding arena-operator-stream@ instances
+and config files under root-only /etc/arena76/operator-streams. They cannot edit the
 administrator's destinations, old VPS, encoders or MediaMTX.
 The same installed universal worker is reused with another systemd
 template and credential directory; no additional encoding. The admin

@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler
 SOCKET = "/run/arena76-operator/api.sock"
 ORIGINS = {"https://studio.arena76.top:8443", "https://192.168.1.205:8443"}
 BROKER = "/usr/local/lib/arena76-destination/operator_broker.py"
+ROLES = {"volleyball": frozenset(range(1,7)), "curling": frozenset((7,8))}
 
 
 def broker(payload):
@@ -47,16 +48,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def user(self):
         values = self.headers.get_all("X-Arena-Operator") or []
-        if len(values) == 1 and re.fullmatch(r"[A-Za-z0-9_.-]{1,32}", values[0]):
+        if len(values) == 1 and values[0] in ROLES:
             return values[0]
         return None
 
     def do_GET(self):
-        if not self.user():
+        user = self.user()
+        if not user:
             return self.response(403, {"ok":False})
         if self.path != "/api/operator":
             return self.response(404, {"ok":False})
-        result = broker({"op":"list"})
+        result = broker({"op":"list","role":user})
         return self.response(200 if result["ok"] else 503, result)
 
     def do_POST(self):
@@ -89,8 +91,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
         except (OSError, ValueError, TypeError, RecursionError):
             return self.response(400, {"ok":False,"error":"Invalid selection"})
-        result = broker(req)
         slots=req["slots"] if req["op"]!="save" else [req["slot"]]
+        if not set(slots).issubset(ROLES[user]):
+            return self.response(403, {"ok":False,"error":"Camera not permitted"})
+        # Role comes only from nginx's authenticated identity, never from JSON.
+        result = broker({**req,"role":user})
         print(f"Operator {user}: {req['op']} slots={slots} accepted={result['ok']}", flush=True)
         return self.response(202 if result["ok"] else 409,result)
 

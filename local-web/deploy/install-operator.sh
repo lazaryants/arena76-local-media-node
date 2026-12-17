@@ -4,7 +4,7 @@ export SYSTEMD_PAGER=cat PAGER=cat
 test "$(id -u)" = 0
 SRC=$(cd -- "$(dirname -- "$0")/.." && pwd)
 TLS=/etc/arena76/operator-tls
-PASS=/etc/arena76/operator.htpasswd
+PASS=/etc/nginx/arena76-operator.htpasswd
 UNIT=/etc/systemd/system/arena76-operator.service
 RULE=/etc/sudoers.d/arena-operator
 SITE=/etc/nginx/sites-available/arena76-operator
@@ -24,17 +24,30 @@ nginx -t
 # Prompt before touching the persistent installation.
 PASS_TMP=$(mktemp /run/arena76-operator-password-XXXXXXXX)
 trap 'rm -f "$PASS_TMP"' EXIT
-echo "Create password for browser user operator (minimum 6 characters)."
+echo "Create separate passwords for volleyball and curling (minimum 6 characters)."
 # Read from terminal, not shell argv, and hash with SHA-512 crypt.
 python3 - "$PASS_TMP" <<'PY'
 import getpass, subprocess, sys
 from pathlib import Path
-p = getpass.getpass("Password: ")
-q = getpass.getpass("Repeat password: ")
-if p != q or len(p) < 6 or "\n" in p or "\r" in p:
-    sys.exit("Passwords differ or password is shorter than 6 characters")
-h = subprocess.run(["/usr/bin/openssl","passwd","-6","-stdin"],input=p+"\n",text=True,capture_output=True,check=True).stdout.strip()
-Path(sys.argv[1]).write_text("operator:"+h+"\n")
+previous = None
+lines = []
+for username in ("volleyball", "curling"):
+    while True:
+        p = getpass.getpass(f"{username} password: ")
+        q = getpass.getpass(f"{username} repeat password: ")
+        if p != q:
+            print("Passwords differ; try again.", file=sys.stderr)
+        elif len(p) < 6 or any(c in p for c in "\n\r\0"):
+            print("Use at least 6 characters; try again.", file=sys.stderr)
+        elif p == previous:
+            print("Choose a different password for the second account.", file=sys.stderr)
+        else:
+            break
+    h = subprocess.run(["/usr/bin/openssl","passwd","-6","-stdin"],input=p+"\n",text=True,capture_output=True,check=True).stdout.strip()
+    lines.append(username+":"+h)
+    previous = p
+Path(sys.argv[1]).write_text("\n".join(lines)+"\n")
+
 PY
 
 # Local CA: only the public CA certificate is distributed. Do not distribute keys.
@@ -59,6 +72,7 @@ openssl verify -CAfile "$TLS/ca.crt" "$TLS/server.crt"
 install -o root -g www-data -m 0640 "$PASS_TMP" "$PASS"
 chown root:www-data "$PASS"
 chmod 0640 "$PASS"
+runuser -u www-data -- test -r "$PASS"
 useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin --gid www-data arena-operator
 install -d -o root -g root -m 0755 /usr/local/lib/arena76-operator /usr/local/share/arena76-operator
 install -o root -g root -m 0644 "$SRC/operator_web.py" /usr/local/lib/arena76-operator/
@@ -75,8 +89,10 @@ systemctl daemon-reload
 systemctl enable --now arena76-operator.service
 sleep 1
 test -S /run/arena76-operator/api.sock
-printf '{"op":"list"}' | runuser -u arena-operator -- sudo -n "$BROKER" |
-python3 -c 'import json,sys; assert json.load(sys.stdin)["ok"]'
+for role in volleyball curling; do
+    printf '{"op":"list","role":"%s"}' "$role" | runuser -u arena-operator -- sudo -n "$BROKER" |
+    python3 -c 'import json,sys; role=sys.argv[1]; d=json.load(sys.stdin); assert d["ok"] and d["role"]==role; assert [i["camera"] for i in d["items"]]==(list(range(1,7)) if role=="volleyball" else [7,8]); print(role, "OK")' "$role"
+done
 install -o root -g root -m 0644 "$SRC/deploy/arena76-operator.nginx" "$SITE"
 ln -s "$SITE" "$LINK"
 if ! nginx -t; then rm -f "$LINK"; exit 1; fi
