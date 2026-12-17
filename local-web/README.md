@@ -1,4 +1,4 @@
-# Arena76 Local — read-only LAN monitor (0.2)
+# Arena76 Local — read-only LAN monitor (0.3)
 
 Eight camera cards, JPEG previews, four existing themes, and on-demand HLS.
 The existing MediaMTX browser player provides playback controls, initially
@@ -7,6 +7,16 @@ removes the iframe and resumes JPEG polling. Reconnect reloads a player
 manually; an upstream error page is also retried. HLS depends on the browser's
 support for the source codec (currently H.265 on the existing cameras).
 No additional encoder, npm/CDN dependency or MediaMTX configuration change.
+
+0.3 adds source/worker/preview status separation, worker restart counts,
+reported codecs and dimensions (when available), sampled inbound bitrate,
+CPU load averages, RAM, NVIDIA utilization/temperature/VRAM and enp4s0 traffic.
+Rates require two successful snapshots and are not destination-specific.
+All Live / All Preview are convenience actions; HTTP/1.1 connection limits
+may still prevent simultaneous playback of eight cameras. HTTPS is deferred.
+The Arena host was updated to MediaMTX 1.22.1 on 2026-12-17; the original
+H.265 DTS error on volleyball6 and curling2 no longer prevented playback.
+The remote VPS delivery status remains unverified.
 
 The Python standard-library backend listens only on 127.0.0.1:8088, reads
 existing JPEGs, systemd ActiveState and MediaMTX path readiness, and handles
