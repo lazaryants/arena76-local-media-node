@@ -3,6 +3,8 @@
 import argparse
 import json
 import mimetypes
+import math
+import os
 import re
 import subprocess
 import time
@@ -38,7 +40,7 @@ def preview_age(root, camera_id, now):
 def service_states():
     try:
         result = subprocess.run(
-            ["systemctl", "show", "--property=Id,ActiveState,SubState",
+            ["systemctl", "show", "--property=Id,ActiveState,SubState,NRestarts",
              "--", "mediamtx.service", *[row[3] for row in CAMERAS]],
             capture_output=True, text=True, timeout=3, check=False,
         )
@@ -46,7 +48,9 @@ def service_states():
         for block in result.stdout.split("\n\n"):
             fields = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
             if fields.get("Id"):
-                records[fields["Id"]] = fields.get("ActiveState", "unknown")
+                records[fields["Id"]] = {"state": fields.get("ActiveState", "unknown"),
+                                         "substate": fields.get("SubState", "unknown"),
+                                         "restarts": counter(fields.get("NRestarts"))}
         return records
     except (OSError, subprocess.SubprocessError):
         return {}
@@ -56,10 +60,69 @@ def source_states():
     try:
         with OPENER.open("http://127.0.0.1:9997/v3/paths/list?itemsPerPage=100", timeout=2) as res:
             data = json.loads(res.read(1024 * 1024))
-        return {item["name"]: item.get("ready") is True
+        return {item["name"]: item
                 for item in data["items"] if isinstance(item, dict) and "name" in item}
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def counter(value):
+    try:
+        result = int(value)
+        return result if result >= 0 else None
+    except (ValueError, TypeError):
+        return None
+
+
+def path_metrics(item):
+    if not isinstance(item, dict):
+        item = {}
+    tracks = item.get("tracks")
+    return {
+        "tracks": [t for t in tracks if isinstance(t, str)] if isinstance(tracks, list) else [],
+        "inbound_bytes": counter(item.get("inboundBytes", item.get("bytesReceived"))),
+        "outbound_bytes": counter(item.get("outboundBytes", item.get("bytesSent"))),
+        "ready_time": item.get("readyTime") or item.get("onlineTime"),
+    }
+
+
+def host_metrics():
+    result = {"cpu_threads": os.cpu_count(), "load": None, "ram_total": None,
+              "ram_available": None, "gpu": None, "network": None}
+    try:
+        result["load"] = list(os.getloadavg())
+    except OSError:
+        pass
+    try:
+        fields = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
+        result["ram_total"] = int(fields["MemTotal"].split()[0]) * 1024
+        result["ram_available"] = int(fields["MemAvailable"].split()[0]) * 1024
+    except (OSError, ValueError, KeyError):
+        pass
+    try:
+        net = Path("/sys/class/net/enp4s0/statistics")
+        result["network"] = {"interface": "enp4s0",
+                             "rx_bytes": int((net / "rx_bytes").read_text()),
+                             "tx_bytes": int((net / "tx_bytes").read_text())}
+    except (OSError, ValueError):
+        pass
+    try:
+        query = subprocess.run(
+            ["/usr/bin/nvidia-smi", "--query-gpu=name,utilization.gpu,utilization.encoder,utilization.decoder,memory.used,memory.total,temperature.gpu",
+             "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=1.5, check=True)
+        columns = [v.strip() for v in query.stdout.splitlines()[0].split(",")]
+        if len(columns) == 7:
+            def number(value):
+                try:
+                    n = float(value)
+                    return n if math.isfinite(n) and n >= 0 else None
+                except ValueError:
+                    return None
+            result["gpu"] = dict(zip(("name", "gpu", "encoder", "decoder", "memory_used",
+                                      "memory_total", "temperature"), [columns[0], *map(number, columns[1:])]))
+    except (OSError, subprocess.SubprocessError, IndexError):
+        pass
+    return result
 
 
 def snapshot(root):
@@ -67,12 +130,17 @@ def snapshot(root):
     paths = source_states()
     states = service_states()
     return {
-        "mediamtx": states.get("mediamtx.service", "unknown"),
+        "mediamtx": states.get("mediamtx.service", {}).get("state", "unknown"),
+        "sample_time": time.monotonic(),
+        "host": host_metrics(),
         "api_available": paths is not None,
         "cameras": [
             {"id": i, "path": path, "name": label,
-             "source_ready": None if paths is None else paths.get(path, False),
-             "worker": states.get(unit, "unknown"),
+             "source_ready": None if paths is None else paths.get(path, {}).get("ready") is True,
+             "worker": states.get(unit, {}).get("state", "unknown"),
+             "worker_substate": states.get(unit, {}).get("substate", "unknown"),
+             "restarts": states.get(unit, {}).get("restarts"),
+             **path_metrics((paths or {}).get(path)),
              "preview_age": preview_age(root, i, now)}
             for i, path, label, unit in CAMERAS
         ],
