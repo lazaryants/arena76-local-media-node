@@ -52,6 +52,7 @@ function cardFor(camera) {
         panel.append(row);
     }
     detail(inputPanel, "Codecs", "codecs");
+    detail(inputPanel, "Resolution", "resolution");
     detail(inputPanel, "Input rate", "input-rate");
     detail(workerPanel, "Restarts", "restarts");
     const container = card.querySelector(".video-container");
@@ -146,6 +147,7 @@ function refreshCamera(camera) {
     card.querySelector(".worker").textContent = camera.worker + (camera.worker_substate ? " / " + camera.worker_substate : "");
     card.querySelector(".restarts").textContent = camera.restarts ?? unknown;
     card.querySelector(".codecs").textContent = camera.tracks?.join(" + ") || unknown;
+    card.querySelector(".resolution").textContent = camera.resolution?.join(" × ") || unknown;
     const old = previous?.cameras?.find(c => c.id === camera.id);
     const seconds = sample?.sample_time - previous?.sample_time;
     card.querySelector(".input-rate").textContent = camera.source_ready && old?.source_ready && camera.ready_time === old.ready_time
@@ -190,6 +192,7 @@ async function refresh() {
             const status = card.querySelector(".status");
             status.className = "status stale";
             status.textContent = "Unknown";
+            for (const cls of [".source",".worker",".age",".restarts",".codecs",".resolution",".input-rate"]) card.querySelector(cls).textContent = unknown;
         }
     } finally { busy = false; }
 }
