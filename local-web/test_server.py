@@ -4,8 +4,30 @@ import os
 from pathlib import Path
 from unittest.mock import patch
 import server
+import threading
+import http.client
 
 class MonitorTests(unittest.TestCase):
+    def test_head_matches_get_without_body(self):
+        with server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler) as httpd:
+            thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+            thread.start()
+            try:
+                conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=3)
+                conn.request("GET", "/")
+                response = conn.getresponse()
+                self.assertEqual(response.status, 200)
+                length = len(response.read())
+                conn.request("HEAD", "/")
+                response = conn.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertEqual(int(response.getheader("Content-Length")), length)
+                self.assertEqual(response.read(), b"")
+                conn.close()
+            finally:
+                httpd.shutdown()
+                thread.join(timeout=3)
+
     def test_preview_age(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
