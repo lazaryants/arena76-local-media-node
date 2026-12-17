@@ -25,3 +25,11 @@ is read-only via systemd credentials until Users management is added.
 Port 80 and SSH control remain fallback; no media processes restarted.
 Rollback restores old portal on install failure; retained files require
 inspection before retry. Full integration test in browser is required.
+
+## Retry after automatic rollback
+If the initial installer retained credentials and restored Basic auth, use
+`sudo bash deploy/retry-portal-sessions.sh`. It checks existing root-only
+files, verifies the auth socket as root and www-data, waits for the nginx
+reload, prints HTTP status checks and verifies camera scopes and CSRF.
+No password re-entry. On failure it logs the failing stage and attempts
+rollback. Existing media services are untouched.
