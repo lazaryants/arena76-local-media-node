@@ -28,6 +28,7 @@ class PortalTests(unittest.TestCase):
             csrf=sess["csrf_token"]
         r=self.client.post("/login",data={"username":user,"password":"test-pass","csrf_token":csrf})
         self.assertEqual(r.status_code,302)
+        self.assertEqual(r.headers["Location"],"/monitoring")
         return self.client.get("/api/session").json["csrf_token"]
 
     def auth(self,path,method="GET",csrf=""):

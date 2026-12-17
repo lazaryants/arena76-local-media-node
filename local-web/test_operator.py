@@ -6,6 +6,16 @@ import operator_web as ow
 
 class OperatorTests(unittest.TestCase):
     def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher=patch.object(ob,"ROOT",Path(self.tmp.name))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        checker=patch.object(ob.admin,"checked_file")
+        checker.start()
+        self.addCleanup(checker.stop)
         self.config={"name":"Volleyball 1","camera":1,"url":"rtmp://example.org/live/secret"}
         self.quiet={"ActiveState":"inactive","MainPID":"0","UnitFileState":"static","Job":"0"}
 
@@ -114,6 +124,10 @@ class OperatorTests(unittest.TestCase):
                     broker.assert_called_once_with({**payload,"role":"volleyball"})
                     self.assertEqual(post({**headers,"X-Arena-Operator":"curling"},{**payload,"slot":7}),202)
                     broker.assert_called_with({**payload,"slot":7,"role":"curling"})
+                    saved={"op":"profile_add","slot":1,"name":"VK","url":self.config["url"]}
+                    self.assertEqual(post(headers,{**saved,"slot":7}),403)
+                    self.assertEqual(post(headers,saved),202)
+                    broker.assert_called_with({**saved,"role":"volleyball"})
             finally:
                 httpd.shutdown()
                 thread.join(timeout=3)
@@ -186,3 +200,47 @@ class OperatorTests(unittest.TestCase):
             opener.return_value.open.return_value=response
             result=ow.add_local_readiness({"ok":True,"items":[{"camera":1},{"camera":7}]})
         self.assertEqual(result["items"],[{"camera":1,"local_ready":True},{"camera":7,"local_ready":False}])
+
+    def test_saved_profiles_select_edit_delete_without_extra_units(self):
+        def call(op,**kw):
+            return ob.dispatch({"op":op,"role":"volleyball",**kw})
+        with patch.object(ob,"states",return_value={ob.unit(1):self.quiet}),patch.object(ob,"rates",return_value={}),patch.object(ob.admin,"run") as run:
+            ob.save(1,self.config)
+            old=self.config["url"]
+            new="rtmps://second.example/live/new-secret"
+            call("profile_add",slot=1,name="YouTube",url=new)
+            self.assertEqual(ob.configs()[1]["url"],old)
+            row=call("list")["items"][0]
+            self.assertEqual(len(row["profiles"]),2)
+            self.assertNotIn(old,str(row))
+            self.assertNotIn(new,str(row))
+            target=next(p["id"] for p in row["profiles"] if p["name"]=="YouTube")
+            call("profile_select",slot=1,id=target)
+            self.assertEqual(ob.configs()[1]["url"],new)
+            call("profile_edit",slot=1,id=target,name="YouTube second",url="")
+            self.assertEqual(ob.configs()[1]["url"],new)
+            call("start",slots=[1])
+            run.assert_called_once_with("--no-block","start","arena-operator-stream@1.service")
+            call("profile_delete",slot=1,id=target)
+            self.assertNotIn(1,ob.configs())
+            row=call("list")["items"][0]
+            self.assertEqual(len(row["profiles"]),1)
+            self.assertIsNone(row["selected_profile"])
+            call("profile_select",slot=1,id=row["profiles"][0]["id"])
+            self.assertEqual(ob.configs()[1]["url"],old)
+
+    def test_profile_permissions_and_running_lock(self):
+        req={"op":"profile_add","role":"volleyball","slot":7,"name":"VK","url":self.config["url"]}
+        with patch.object(ob,"states") as states:
+            with self.assertRaises(ob.admin.Rejected):
+                ob.dispatch(req)
+            states.assert_not_called()
+        req["slot"]=1
+        with patch.object(ob,"states",return_value={ob.unit(1):{**self.quiet,"ActiveState":"active"}}):
+            with self.assertRaises(ob.admin.Rejected):
+                ob.dispatch(req)
+        with patch.object(ob,"states",return_value={ob.unit(1):self.quiet}):
+            ob.dispatch(req)
+            with self.assertRaises(ob.admin.Rejected):
+                ob.dispatch(req)
+            self.assertEqual(len(ob.profiles(1,ob.configs()[1])[0]),1)

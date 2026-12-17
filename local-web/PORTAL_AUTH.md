@@ -43,3 +43,15 @@ remember columns separately per account (admin 4, volleyball 3, curling 2 by def
 The existing Arena76 Remote layout and actions are unchanged. Only the auth service
 and nginx reload are needed. The old port 80 monitor remains an intentionally
 unrestricted LAN fallback until it is retired.
+
+## Saved destinations
+After the shared Monitoring upgrade, run tests and deploy/update-saved-destinations.sh.
+Login redirects to Monitoring. Details start hidden on authenticated Monitoring
+page entry; column preferences remain persisted. Each camera stores up to 16
+named RTMP/RTMPS URLs in root-only profiles-N.json under operator-streams.
+An existing runtime URL appears as a saved entry automatically. The single
+runtime N.json remains the source of truth for the one operator relay per
+camera; selection does not start a stream. Stop before editing, selecting
+or deleting. Deleting the selected entry clears selection; other entries
+remain saved. Full URLs are never returned by the API. Existing separate
+admin destinations and Arena76 Remote are independent and unchanged.

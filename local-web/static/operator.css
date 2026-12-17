@@ -51,3 +51,18 @@
 .operator-portal #restreamColumns button.active{background:var(--surface-soft);border-color:var(--border-strong);color:var(--primary)}
 .operator-portal #restreamColumns button:hover{background:var(--surface-soft);color:var(--text)}
 @media(max-width:650px){.operator-portal #cards[data-columns="3"],.operator-portal #cards[data-columns="4"]{grid-template-columns:repeat(2,minmax(0,1fr))}.operator-portal .heading-actions{flex-wrap:wrap}}
+
+/* Equal height within each Restreams row; the next row begins together. */
+.operator-portal #cards{align-items:stretch}
+.operator-portal #cards>.camera{display:flex;flex-direction:column;min-width:0}
+.operator-portal #cards .detail{display:flex;flex-direction:column;flex:1;min-width:0}
+.operator-portal #cards .individual{margin-top:auto;padding-top:8px}
+.operator-portal .profile-list{display:grid;gap:5px;margin:4px 0}
+.operator-portal .profile-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:5px;border:1px solid var(--border);border-radius:7px;padding:5px}
+.operator-portal .profile-row.active{border-color:var(--primary);background:var(--surface-soft)}
+.operator-portal .profile-info{min-width:0;overflow-wrap:anywhere}
+.operator-portal .profile-info strong{font-size:13px}
+.operator-portal .profile-actions{display:flex;gap:3px}
+.operator-portal .profile-row button{padding:5px 7px;min-width:24px;font-size:13px}
+.operator-portal .profile-row .profile-select[data-selected="true"]{opacity:1;color:var(--primary)}
+.operator-portal #cards .configured{overflow-wrap:anywhere}

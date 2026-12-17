@@ -9,12 +9,13 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 
 if __name__ == "__main__":
     sys.path.insert(0, "/usr/local/lib/arena76-destination")
 import destination_admin as admin
-from destinations import validate, read_config
+from destinations import validate, read_config, public_config
 
 ROOT = Path("/etc/arena76/operator-streams")
 NAMES = {**{i: f"Volleyball {i}" for i in range(1,7)},
@@ -63,17 +64,118 @@ def states(slots):
     return result
 
 
-def save(slot,conf):
+def atomic_write(path,conf):
     fd,tmp=tempfile.mkstemp(prefix=".new-",dir=ROOT)
     try:
         with os.fdopen(fd,"w") as f:
             json.dump(conf,f,ensure_ascii=True)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp,ROOT/f"{slot}.json")
+        os.replace(tmp,path)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
+
+
+def save(slot,conf):
+    atomic_write(ROOT/f"{slot}.json",conf)
+
+
+MAX_PROFILES=16
+PROFILE_OPS={"profile_add":{"op","slot","name","url"},
+             "profile_edit":{"op","slot","id","name","url"},
+             "profile_select":{"op","slot","id"},
+             "profile_delete":{"op","slot","id"}}
+
+
+def profile_path(slot):
+    return ROOT/f"profiles-{slot}.json"
+
+
+def profiles(slot,current):
+    path=profile_path(slot)
+    items=[]
+    if path.exists() or path.is_symlink():
+        admin.checked_file(path)
+        with path.open("rb") as source:
+            raw=source.read(131073)
+        if len(raw)>131072:
+            raise admin.Rejected("Saved destinations too large")
+        data=json.loads(raw)
+        if not isinstance(data,list) or len(data)>MAX_PROFILES:
+            raise admin.Rejected("Invalid saved destinations")
+        for item in data:
+            if (not isinstance(item,dict) or set(item)!={"id","name","url"}
+                    or not isinstance(item["id"],str)
+                    or not re.fullmatch(r"[0-9a-f]{32}",item["id"])):
+                raise admin.Rejected("Invalid saved destination")
+            conf=validate({"camera":slot,"name":item["name"],"url":item["url"]})
+            items.append({"id":item["id"],"name":conf["name"],"url":conf["url"]})
+        if len({i["id"] for i in items})!=len(items) or len({i["url"] for i in items})!=len(items):
+            raise admin.Rejected("Duplicate saved destination")
+    selected=None
+    if current:
+        selected=next((i["id"] for i in items if i["url"]==current["url"]),None)
+        if selected is None:
+            selected="current"
+            items.append({"id":selected,"name":"Сохранённая ссылка","url":current["url"]})
+    return items,selected
+
+
+def write_profiles(slot,items):
+    if len(items)>MAX_PROFILES:
+        raise admin.Rejected("Too many saved destinations")
+    data=[{**i,"id":uuid.uuid4().hex if i["id"]=="current" else i["id"]} for i in items]
+    atomic_write(profile_path(slot),data)
+
+
+def profile_action(req,allowed):
+    op=req["op"]
+    if set(req)!=PROFILE_OPS[op]:
+        raise admin.Rejected("Invalid destination operation")
+    slot=req["slot"]
+    service=unit(slot)
+    if slot not in allowed:
+        raise admin.Rejected("Camera not permitted")
+    info=states([slot]).get(service,{})
+    if not admin.quiet(info) or info.get("UnitFileState") not in ("disabled","static"):
+        raise admin.Rejected("Stop the camera stream before changing destinations")
+    current=configs().get(slot)
+    items,selected=profiles(slot,current)
+    ident=req.get("id")
+    item=next((i for i in items if i["id"]==ident),None)
+    if op!="profile_add" and item is None:
+        raise admin.Rejected("Saved destination no longer exists")
+    if op in ("profile_add","profile_edit"):
+        value=req["url"]
+        if op=="profile_edit" and value=="":
+            value=item["url"]
+        try:
+            conf=validate({"camera":slot,"name":req["name"],"url":value})
+        except ValueError:
+            raise admin.Rejected("Invalid destination name or RTMP/RTMPS URL") from None
+        if any(i is not item and i["url"]==conf["url"] for i in items):
+            raise admin.Rejected("This URL is already saved")
+        if op=="profile_add":
+            if len(items)>=MAX_PROFILES:
+                raise admin.Rejected("Too many saved destinations")
+            items.append({"id":uuid.uuid4().hex,"name":conf["name"],"url":conf["url"]})
+            write_profiles(slot,items)
+            if current is None:
+                save(slot,{"camera":slot,"name":NAMES[slot],"url":conf["url"]})
+        else:
+            item.update(name=conf["name"],url=conf["url"])
+            write_profiles(slot,items)
+            if ident==selected:
+                save(slot,{"camera":slot,"name":NAMES[slot],"url":conf["url"]})
+    elif op=="profile_select":
+        write_profiles(slot,items)
+        save(slot,{"camera":slot,"name":NAMES[slot],"url":item["url"]})
+    else:
+        write_profiles(slot,[i for i in items if i is not item])
+        if ident==selected:
+            (ROOT/f"{slot}.json").unlink()
+    return {"ok":True}
 
 
 def rates():
@@ -172,13 +274,18 @@ def dispatch(req):
         for i in sorted(allowed):
             name=NAMES[i]
             info=status.get(unit(i),{})
+            saved,selected=profiles(i,current.get(i))
             rows.append({"slot":i,"camera":i,"name":name,"configured":i in current,
+                "profiles":[{"id":p["id"],"name":p["name"],"host":public_config({"camera":i,"name":p["name"],"url":p["url"]})["host"]} for p in saved],
+                "selected_profile":selected,
                 "editable":admin.quiet(info) and info.get("UnitFileState") in ("disabled","static"),
                 "state":info.get("ActiveState","unknown"),
                 "substate":info.get("SubState","unknown"),
                 "bitrate":traffic.get((i,info.get("InvocationID"))) if info.get("ActiveState")=="active" else None,
                 "restarts":int(info["NRestarts"]) if info.get("NRestarts","").isdigit() else None})
         return {"ok":True,"role":role,"items":rows}
+    if isinstance(op,str) and op in PROFILE_OPS:
+        return profile_action(req,allowed)
     if op=="save" and set(req)=={"op","slot","url"}:
         i=req["slot"]
         name=unit(i)
@@ -192,6 +299,12 @@ def dispatch(req):
             conf=validate({"name":NAMES[i],"camera":i,"url":req["url"]})
         except ValueError:
             raise admin.Rejected("Invalid RTMP/RTMPS publish URL") from None
+        current=configs().get(i)
+        if current and current["url"]!=conf["url"]:
+            items,_=profiles(i,current)
+            if len(items)>=MAX_PROFILES and not any(p["url"]==conf["url"] for p in items):
+                raise admin.Rejected("Too many saved destinations")
+            write_profiles(i,items)
         save(i,conf)
         return {"ok":True}
     if set(req)!={"op","slots"} or op not in ("start","stop"):

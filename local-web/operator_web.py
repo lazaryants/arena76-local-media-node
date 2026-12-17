@@ -115,6 +115,20 @@ class Handler(BaseHTTPRequestHandler):
                         or len(set(req["slots"]))!=len(req["slots"])
                         or (req["action"] in ("enable","disable") and len(req["slots"])!=1)):
                     raise ValueError
+            elif isinstance(req.get("op"),str) and req["op"] in ("profile_add","profile_edit","profile_select","profile_delete"):
+                op=req["op"]
+                fields={"op","slot"}
+                if op in ("profile_edit","profile_select","profile_delete"):
+                    fields.add("id")
+                if op in ("profile_add","profile_edit"):
+                    fields.update(("name","url"))
+                if set(req)!=fields or type(req["slot"]) is not int or not 1<=req["slot"]<=8:
+                    raise ValueError
+                if "id" in fields and (not isinstance(req["id"],str) or not re.fullmatch(r"current|[0-9a-f]{32}",req["id"])):
+                    raise ValueError
+                if "name" in fields and (not isinstance(req["name"],str) or not 1<=len(req["name"].strip())<=64
+                        or not isinstance(req["url"],str) or not (0 if op=="profile_edit" else 1)<=len(req["url"])<=2048):
+                    raise ValueError
             elif req.get("op")=="save":
                 if (set(req)!={"op","slot","url"} or type(req["slot"]) is not int
                         or not 1<=req["slot"]<=8 or not isinstance(req["url"],str)
@@ -127,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
         except (OSError, ValueError, TypeError, RecursionError):
             return self.response(400, {"ok":False,"error":"Invalid selection"})
-        slots=req["slots"] if req["op"]!="save" else [req["slot"]]
+        slots=[req["slot"]] if "slot" in req else req["slots"]
         if not set(slots).issubset(ROLES[user]):
             return self.response(403, {"ok":False,"error":"Camera not permitted"})
         # Role comes only from nginx's authenticated identity, never from JSON.

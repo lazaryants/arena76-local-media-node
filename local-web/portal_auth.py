@@ -94,11 +94,11 @@ def create_app(users_file, secret):
                 session.permanent=True
                 csrf_token()
                 app.logger.info("session.login user=%s success",username)
-                return redirect("/")
+                return redirect("/monitoring")
             app.logger.warning("session.login rejected")
             error="Неверный логин или пароль"
         elif current_web_user():
-            return redirect("/")
+            return redirect("/monitoring")
         return render_template("login.html",error=error,csrf_token=csrf_token())
 
     @app.post("/logout")

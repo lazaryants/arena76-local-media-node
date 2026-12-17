@@ -288,14 +288,14 @@ function setColumns(value) {
     document.querySelectorAll("[data-columns]").forEach(b => b.classList.toggle("active",b.dataset.columns===columns));
 }
 function loadLayout(){
-    setDetails(readPreference(layoutPrefix+"details-hidden","false")==="true");
+    setDetails(window.arenaSession ? true : readPreference(layoutPrefix+"details-hidden","true")==="true");
     setColumns(readPreference(layoutPrefix+"columns",defaultColumns));
 }
 loadLayout();
 toggle.addEventListener("click", () => {
     const hidden=!grid.classList.contains("details-hidden");
     setDetails(hidden);
-    writePreference(layoutPrefix+"details-hidden",String(hidden));
+    if(!window.arenaSession)writePreference(layoutPrefix+"details-hidden",String(hidden));
 });
 document.querySelectorAll("[data-columns]").forEach(button => button.addEventListener("click", () => {
     setColumns(button.dataset.columns);
