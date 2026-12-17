@@ -78,7 +78,19 @@ def path_metrics(item):
     if not isinstance(item, dict):
         item = {}
     tracks = item.get("tracks")
+    resolution = None
+    for track in item.get("tracks2") or []:
+        if not isinstance(track, dict):
+            continue
+        props = track.get("codecProps") or {}
+        if not isinstance(props, dict):
+            continue
+        width, height = counter(props.get("width")), counter(props.get("height"))
+        if width and height:
+            resolution = [width, height]
+            break
     return {
+        "resolution": resolution,
         "tracks": [t for t in tracks if isinstance(t, str)] if isinstance(tracks, list) else [],
         "inbound_bytes": counter(item.get("inboundBytes", item.get("bytesReceived"))),
         "outbound_bytes": counter(item.get("outboundBytes", item.get("bytesSent"))),
@@ -126,12 +138,12 @@ def host_metrics():
 
 
 def snapshot(root):
-    now = time.time()
     paths = source_states()
+    sampled = time.monotonic()
     states = service_states()
     return {
         "mediamtx": states.get("mediamtx.service", {}).get("state", "unknown"),
-        "sample_time": time.monotonic(),
+        "sample_time": sampled,
         "host": host_metrics(),
         "api_available": paths is not None,
         "cameras": [
@@ -141,7 +153,7 @@ def snapshot(root):
              "worker_substate": states.get(unit, {}).get("substate", "unknown"),
              "restarts": states.get(unit, {}).get("restarts"),
              **path_metrics((paths or {}).get(path)),
-             "preview_age": preview_age(root, i, now)}
+             "preview_age": preview_age(root, i, time.time())}
             for i, path, label, unit in CAMERAS
         ],
     }
