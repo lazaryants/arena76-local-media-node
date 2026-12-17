@@ -2,11 +2,14 @@
 const $=id=>document.getElementById(id);
 const chosen=new Set();
 const nodes=new Map();
+const remoteNodes=new Map(), remoteGroupNodes=new Map();
+let remoteRows=[], remoteAvailable=false;
 let rows=[], available=false, busy=false, polling=false, epoch=0, role="", remoteBusy=false, remotePolling=false, remoteEpoch=0;
 const names=["Волейбол 1","Волейбол 2","Волейбол 3","Волейбол 4","Волейбол 5","Волейбол 6","Керлинг 1","Керлинг 2"];
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function message(text,error=false){$("message").textContent=text;$("message").classList.toggle("error",error)}
 function controls(){
+    remoteControls();
     $("selected").textContent=chosen.size;
     const disabled=busy||remoteBusy||!available;
     $("start").disabled=disabled||!chosen.size||rows.some(i=>chosen.has(i.slot)&&!i.configured);
@@ -145,33 +148,76 @@ function updateView(){
     $("broadcastNav").classList.toggle("active",view==="broadcast");
     $("remoteNav").classList.toggle("active",view==="remote");
 }
-function remoteButton(text,fn,disabled=false,cls=""){
-    const b=el("button",text,cls);b.type="button";b.disabled=disabled||remoteBusy||busy;b.onclick=fn;return b;
+function remoteButton(text,fn,cls=""){
+    const b=el("button",text,cls);b.type="button";b.disabled=true;b.onclick=fn;return b;
+}
+function setText(node,value){
+    if(node.textContent!==value)node.textContent=value;
+}
+function remoteControls(){
+    const disabled=!remoteAvailable||remoteBusy||busy||role!=="admin";
+    for(const group of remoteGroupNodes.values()){
+        group.start.disabled=disabled||!remoteRows.length;
+        group.stop.disabled=disabled||!remoteRows.length;
+    }
+    for(const [camera,node] of remoteNodes){
+        const item=remoteRows.find(i=>i.camera===camera);
+        for(const [target,parts] of node.lines){
+            const info=item?.[target];
+            parts.start.disabled=disabled||!["inactive","failed"].includes(info?.state);
+            parts.stop.disabled=disabled||!["active","activating","reloading"].includes(info?.state);
+            parts.auto.disabled=disabled||!["enabled","disabled"].includes(info?.enabled);
+        }
+    }
+}
+function createRemoteCard(camera){
+    const card=el("article",undefined,"camera"),detail=el("div",undefined,"detail"),lines=new Map();
+    detail.append(el("strong",names[camera-1]));
+    for(const [target,label] of [["relay","Видео RTMP"],["jpeg","JPEG"]]){
+        const line=el("div",undefined,"remote-line"),actions=el("div",undefined,"url-actions");
+        const status=el("strong"),meta=el("small");
+        const start=remoteButton("Start",()=>remoteAction(target,"start",[camera]),"primary");
+        const stop=remoteButton("Stop",()=>remoteAction(target,"stop",[camera]),"stop");
+        const auto=remoteButton("Auto",()=>{
+            const info=remoteRows.find(i=>i.camera===camera)?.[target];
+            if(!["enabled","disabled"].includes(info?.enabled))return;
+            remoteAction(target,info.enabled==="enabled"?"disable":"enable",[camera]);
+        });
+        line.append(status,meta);actions.append(start,stop,auto);
+        line.append(actions);detail.append(line);
+        lines.set(target,{label,status,meta,start,stop,auto});
+    }
+    card.append(detail);$("remoteCards").append(card);return {card,lines};
 }
 function remoteRender(items){
-    const groups=$("remoteGroups"),cards=$("remoteCards");
-    groups.replaceChildren();cards.replaceChildren();
-    const all=items.map(i=>i.camera);
+    if(!Array.isArray(items)||items.length!==8||
+        new Set(items.map(i=>i?.camera)).size!==8||
+        items.some(i=>!Number.isInteger(i?.camera)||i.camera<1||i.camera>8||
+            !i.relay||!i.jpeg))throw Error("Invalid remote status");
+    remoteRows=items;
+    const groups=$("remoteGroups");
     for(const [target,label] of [["relay","Видео"],["jpeg","JPEG"]]){
-        groups.append(el("strong",label),
-            remoteButton("Start all",()=>remoteAction(target,"start",all),false,"primary"),
-            remoteButton("Stop all",()=>remoteAction(target,"stop",all),false,"stop"));
+        if(!remoteGroupNodes.has(target)){
+            const start=remoteButton("Start all",()=>remoteAction(target,"start",remoteRows.map(i=>i.camera)),"primary");
+            const stop=remoteButton("Stop all",()=>remoteAction(target,"stop",remoteRows.map(i=>i.camera)),"stop");
+            groups.append(el("strong",label),start,stop);
+            remoteGroupNodes.set(target,{start,stop});
+        }
     }
     for(const i of items){
-        const card=el("article",undefined,"camera"),detail=el("div",undefined,"detail");
-        detail.append(el("strong",names[i.camera-1]));
-        for(const [target,label] of [["relay","Видео RTMP"],["jpeg","JPEG"]]){
-            const info=i[target],line=el("div",undefined,"remote-line"),actions=el("div",undefined,"url-actions");
-            const running=info.state==="active"&&info.substate==="running";
-            line.append(el("strong",label+": "+(running?"Running":info.state==="inactive"?"Stopped":info.state),running?"live":"warn"),
-                el("small","Restarts: "+(info.restarts??"—")+" · Autostart: "+info.enabled));
-            actions.append(remoteButton("Start",()=>remoteAction(target,"start",[i.camera]),!["inactive","failed"].includes(info.state),"primary"),
-                remoteButton("Stop",()=>remoteAction(target,"stop",[i.camera]),!["active","activating","reloading"].includes(info.state),"stop"),
-                remoteButton(info.enabled==="enabled"?"Auto OFF":"Auto ON",()=>remoteAction(target,info.enabled==="enabled"?"disable":"enable",[i.camera]),!["enabled","disabled"].includes(info.enabled)));
-            line.append(actions);detail.append(line);
+        if(!remoteNodes.has(i.camera))remoteNodes.set(i.camera,createRemoteCard(i.camera));
+        const node=remoteNodes.get(i.camera);
+        for(const [target,parts] of node.lines){
+            const info=i[target],running=info.state==="active"&&info.substate==="running";
+            setText(parts.status,parts.label+": "+(running?"Running":info.state==="inactive"?"Stopped":info.state));
+            const cls=running?"live":info.state==="failed"?"error":"warn";
+            if(parts.status.className!==cls)parts.status.className=cls;
+            setText(parts.meta,"Restarts: "+(info.restarts??"—")+" · Autostart: "+info.enabled);
+            setText(parts.auto,info.enabled==="enabled"?"Auto OFF":info.enabled==="disabled"?"Auto ON":"Auto");
         }
-        card.append(detail);cards.append(card);
     }
+    remoteAvailable=true;
+    remoteControls();
 }
 async function remoteRefresh(){
     if(role!=="admin"||$("remoteSection").hidden||remoteBusy||remotePolling||busy)return;
@@ -181,14 +227,14 @@ async function remoteRefresh(){
         const d=await r.json();if(seen!==remoteEpoch)return;
         if(!r.ok||!d.ok)throw Error();
         remoteRender(d.items);
-        if($("remoteMessage").textContent==="Состояние VPS недоступно.")$("remoteMessage").textContent="Состояние служб обновлено.";
-    }catch(_){if(seen===remoteEpoch){$("remoteGroups").replaceChildren();$("remoteCards").replaceChildren();$("remoteMessage").textContent="Состояние VPS недоступно.";}}
+        if($("remoteMessage").textContent.startsWith("Состояние VPS недоступно"))$("remoteMessage").textContent="Состояние служб обновлено.";
+    }catch(_){if(seen===remoteEpoch){remoteAvailable=false;remoteControls();$("remoteMessage").textContent="Состояние VPS недоступно. Последние данные не актуальны; управление отключено.";}}
     finally{remotePolling=false}
 }
 async function remoteAction(target,action,slots){
-    if(role!=="admin"||remoteBusy||busy)return;
+    if(role!=="admin"||remoteBusy||busy||!remoteAvailable||!slots.length)return;
     if(!confirm(action.toUpperCase()+" "+target+" — "+slots.map(i=>names[i-1]).join(", ")+"?"))return;
-    remoteBusy=true;remoteEpoch++;controls();
+    remoteBusy=true;remoteAvailable=false;remoteEpoch++;controls();
     for(const b of $("remoteSection").querySelectorAll("button"))b.disabled=true;
     $("remoteMessage").textContent="Команда отправляется…";
     try{
