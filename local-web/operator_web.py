@@ -70,21 +70,28 @@ class Handler(BaseHTTPRequestHandler):
         try:
             lengths = self.headers.get_all("Content-Length") or []
             if (len(lengths)!=1 or not lengths[0].isascii() or not lengths[0].isdecimal()
-                    or not 0 < int(lengths[0]) <= 1024
+                    or not 0 < int(lengths[0]) <= 8192
                     or self.headers.get_all("Content-Type") != ["application/json"]
                     or self.headers.get("Transfer-Encoding") is not None):
                 raise ValueError
             req = json.loads(self.rfile.read(int(lengths[0])))
-            if (not isinstance(req,dict) or set(req)!={"op","slots"}
-                    or req["op"] not in ("start","stop")
-                    or not isinstance(req["slots"],list) or not 1<=len(req["slots"])<=16
-                    or any(type(i) is not int or not 1<=i<=16 for i in req["slots"])
+            if not isinstance(req,dict):
+                raise ValueError
+            if req.get("op")=="save":
+                if (set(req)!={"op","slot","url"} or type(req["slot"]) is not int
+                        or not 1<=req["slot"]<=8 or not isinstance(req["url"],str)
+                        or not 1<=len(req["url"])<=2048):
+                    raise ValueError
+            elif (set(req)!={"op","slots"} or req["op"] not in ("start","stop")
+                    or not isinstance(req["slots"],list) or not 1<=len(req["slots"])<=8
+                    or any(type(i) is not int or not 1<=i<=8 for i in req["slots"])
                     or len(set(req["slots"]))!=len(req["slots"])):
                 raise ValueError
         except (OSError, ValueError, TypeError, RecursionError):
             return self.response(400, {"ok":False,"error":"Invalid selection"})
         result = broker(req)
-        print(f"Operator {user}: {req['op']} slots={req['slots']} accepted={result['ok']}", flush=True)
+        slots=req["slots"] if req["op"]!="save" else [req["slot"]]
+        print(f"Operator {user}: {req['op']} slots={slots} accepted={result['ok']}", flush=True)
         return self.response(202 if result["ok"] else 409,result)
 
 

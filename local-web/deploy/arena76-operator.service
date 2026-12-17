@@ -16,7 +16,7 @@ ProtectHome=yes
 PrivateTmp=yes
 # sudo needs to execute the fixed root-owned broker.
 NoNewPrivileges=no
-ReadWritePaths=/etc/arena76/destinations
+ReadWritePaths=/etc/arena76/operator-streams
 UMask=0077
 
 [Install]

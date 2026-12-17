@@ -12,7 +12,9 @@ LINK=/etc/nginx/sites-enabled/arena76-operator
 BROKER=/usr/local/lib/arena76-destination/operator_broker.py
 test -f /usr/local/lib/arena76-destination/destination_admin.py
 test "$(stat -c '%u:%a' /etc/arena76/destinations)" = 0:700
-for p in "$UNIT" "$RULE" "$SITE" "$LINK" "$BROKER" "$TLS" "$PASS"; do
+STREAM_UNIT=/etc/systemd/system/arena-operator-stream@.service
+STREAM_DIR=/etc/arena76/operator-streams
+for p in "$UNIT" "$RULE" "$SITE" "$LINK" "$BROKER" "$TLS" "$PASS" "$STREAM_UNIT" "$STREAM_DIR"; do
     if [ -e "$p" ] || [ -L "$p" ]; then echo "Existing path: $p; stop"; exit 1; fi
 done
 if id arena-operator >/dev/null 2>&1; then echo "Existing operator system account"; exit 1; fi
@@ -22,15 +24,15 @@ nginx -t
 # Prompt before touching the persistent installation.
 PASS_TMP=$(mktemp /run/arena76-operator-password-XXXXXXXX)
 trap 'rm -f "$PASS_TMP"' EXIT
-echo "Create password for browser user operator (minimum 12 characters)."
+echo "Create password for browser user operator (minimum 6 characters)."
 # Read from terminal, not shell argv, and hash with SHA-512 crypt.
 python3 - "$PASS_TMP" <<'PY'
 import getpass, subprocess, sys
 from pathlib import Path
 p = getpass.getpass("Password: ")
 q = getpass.getpass("Repeat password: ")
-if p != q or len(p) < 12 or "\n" in p or "\r" in p:
-    sys.exit("Password mismatch or too short")
+if p != q or len(p) < 6 or "\n" in p or "\r" in p:
+    sys.exit("Passwords differ or password is shorter than 6 characters")
 h = subprocess.run(["/usr/bin/openssl","passwd","-6","-stdin"],input=p+"\n",text=True,capture_output=True,check=True).stdout.strip()
 Path(sys.argv[1]).write_text("operator:"+h+"\n")
 PY
@@ -66,6 +68,8 @@ for f in operator.html operator.css operator.js; do
 done
 install -o root -g root -m 0440 "$SRC/deploy/arena-operator.sudoers" "$RULE"
 visudo -c
+install -d -o root -g root -m 0700 "$STREAM_DIR"
+install -o root -g root -m 0644 "$SRC/deploy/arena-operator-stream@.service" "$STREAM_UNIT"
 install -o root -g root -m 0644 "$SRC/deploy/arena76-operator.service" "$UNIT"
 systemctl daemon-reload
 systemctl enable --now arena76-operator.service
@@ -82,4 +86,6 @@ echo "Public CA certificate SHA256 fingerprint:"
 openssl x509 -in "$TLS/ca.crt" -noout -fingerprint -sha256
 install -o root -g root -m 0644 "$TLS/ca.crt" /home/lazaryants/arena76-operator-ca.crt
 echo "Public CA certificate: /home/lazaryants/arena76-operator-ca.crt"
-echo "No destinations assigned; existing media services unchanged."
+echo "Server certificate SHA256 fingerprint (for browser exception):"
+openssl x509 -in "$TLS/server.crt" -noout -fingerprint -sha256
+echo "Eight operator camera slots ready; existing media services unchanged."

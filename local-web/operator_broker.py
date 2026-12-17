@@ -1,127 +1,172 @@
 #!/usr/bin/python3 -I
-"""Restricted root broker for the operator portal. No arbitrary destinations."""
+"""Root broker for eight fixed operator cameras, independent of admin destinations."""
 import fcntl
-import hashlib
-import hmac
 import json
 import os
+import re
 import stat
+import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, "/usr/local/lib/arena76-destination")
 import destination_admin as admin
+from destinations import validate, read_config
 
-POLICY = Path("/etc/arena76/operator-destinations.json")
+ROOT = Path("/etc/arena76/operator-streams")
+NAMES = {**{i: f"Volleyball {i}" for i in range(1,7)},
+         **{i+6: f"Curling {i}" for i in range(1,3)}}
 
 
-def fingerprint(config):
-    return hashlib.sha256(json.dumps(config, sort_keys=True, ensure_ascii=True,
-                                     separators=(",", ":")).encode()).hexdigest()
+def unit(slot):
+    if type(slot) is not int or slot not in NAMES:
+        raise admin.Rejected("Invalid camera")
+    return f"arena-operator-stream@{slot}.service"
 
 
 def selected_slots(value):
-    if (not isinstance(value, list) or not 1 <= len(value) <= 16
-            or any(type(i) is not int or not 1 <= i <= 16 for i in value)
-            or len(set(value)) != len(value)):
-        raise admin.Rejected("Invalid selection")
+    if (not isinstance(value,list) or not 1<=len(value)<=8
+            or any(type(i) is not int or i not in NAMES for i in value)
+            or len(set(value))!=len(value)):
+        raise admin.Rejected("Invalid camera selection")
     return sorted(value)
 
 
-def read_policy():
-    if not POLICY.exists():
+def configs():
+    result={}
+    for i in NAMES:
+        path=ROOT/f"{i}.json"
+        if path.exists() or path.is_symlink():
+            admin.checked_file(path)
+            conf=read_config(path)
+            if conf["camera"]!=i or conf["name"]!=NAMES[i]:
+                raise admin.Rejected("Invalid fixed camera configuration")
+            result[i]=conf
+    return result
+
+
+def states(slots):
+    if not slots:
         return {}
-    admin.checked_file(POLICY)
-    data = json.loads(POLICY.read_text())
-    if not isinstance(data, dict):
-        raise admin.Rejected("Invalid policy")
-    return data
+    output=admin.run("--no-pager","show","-p",
+        "Id,ActiveState,SubState,UnitFileState,NRestarts,MainPID,InvocationID,Job",
+        *[unit(i) for i in slots])
+    result={}
+    for block in output.split("\n\n"):
+        fields=dict(line.split("=",1) for line in block.splitlines() if "=" in line)
+        if fields.get("Id"):
+            result[fields["Id"]]=fields
+    return result
 
 
-def approved(current, policy):
-    return {slot: config for slot, config in current.items()
-            if isinstance(policy.get(str(slot)), str)
-            and hmac.compare_digest(policy[str(slot)], fingerprint(config))}
-
-
-def dispatch(req):
-    if not isinstance(req, dict):
-        raise admin.Rejected("Invalid request")
-    op = req.get("op")
-    if op == "list" and set(req) == {"op"}:
-        current = approved(admin.configs(), read_policy())
-        states = admin.states(current)
-        rates = admin.rates() if current else {}
-        rows = []
-        for slot, conf in current.items():
-            info = states.get(admin.unit(slot), {})
-            rows.append({"slot": slot, "name": conf["name"], "camera": conf["camera"],
-                         "state": info.get("ActiveState", "unknown"),
-                         "substate": info.get("SubState", "unknown"),
-                         "bitrate": rates.get((slot, info.get("InvocationID")))
-                             if info.get("ActiveState") == "active" else None,
-                         "restarts": int(info["NRestarts"]) if info.get("NRestarts", "").isdigit() else None})
-        return {"ok": True, "items": rows}
-    if set(req) != {"op", "slots"} or op not in ("start", "stop"):
-        raise admin.Rejected("Invalid operation")
-    slots = selected_slots(req["slots"])
-    current = approved(admin.configs(), read_policy())
-    if any(slot not in current for slot in slots):
-        raise admin.Rejected("Selection is not assigned or its configuration changed")
-    # A single systemd request, with no --now/enable or other unit names.
-    admin.run("--no-block", op, *[admin.unit(i) for i in slots])
-    return {"ok": True}
-
-
-def assign(slots):
-    current = admin.configs()
-    if any(i not in current for i in slots):
-        raise admin.Rejected("A selected destination does not exist")
-    data = {str(i): fingerprint(current[i]) for i in slots}
-    fd, tmp = tempfile.mkstemp(prefix=".operator-", dir=POLICY.parent)
+def save(slot,conf):
+    fd,tmp=tempfile.mkstemp(prefix=".new-",dir=ROOT)
     try:
-        with os.fdopen(fd, "w") as f:
-            json.dump(data, f)
+        with os.fdopen(fd,"w") as f:
+            json.dump(conf,f,ensure_ascii=True)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, POLICY)
+        os.replace(tmp,ROOT/f"{slot}.json")
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
-    print("Assigned slots:", " ".join(map(str, slots)))
+
+
+def rates():
+    try:
+        r=subprocess.run(["/usr/bin/journalctl","--no-pager","-b","-u",
+            "arena-operator-stream@*.service","--since","-35 seconds","-n","160","-o","json"],
+            capture_output=True,text=True,timeout=3,check=False)
+        if r.returncode:
+            return {}
+        samples={}
+        for line in r.stdout.splitlines():
+            row=json.loads(line)
+            msg=row.get("MESSAGE","")
+            m=re.fullmatch(r"Slot ([1-8]): RTMP out bytes=([0-9]+)",msg) if isinstance(msg,str) else None
+            if not m or row.get("_SYSTEMD_UNIT")!=unit(int(m[1])):
+                continue
+            invocation=row.get("_SYSTEMD_INVOCATION_ID")
+            if not isinstance(invocation,str):
+                continue
+            t=int(row["__MONOTONIC_TIMESTAMP"])/1e6
+            samples.setdefault((int(m[1]),invocation),[]).append((t,int(m[2])))
+        result={}
+        for key,values in samples.items():
+            values.sort()
+            if len(values)>=2:
+                (t1,b1),(t2,b2)=values[-2:]
+                if t2>t1 and b2>=b1 and 0<=time.monotonic()-t2<25:
+                    result[key]=round((b2-b1)*8/(t2-t1)/1e6,3)
+        return result
+    except (OSError,ValueError,KeyError,subprocess.SubprocessError):
+        return {}
+
+
+def dispatch(req):
+    if not isinstance(req,dict):
+        raise admin.Rejected("Invalid request")
+    op=req.get("op")
+    if op=="list" and set(req)=={"op"}:
+        current=configs()
+        status=states(NAMES)
+        traffic=rates() if current else {}
+        rows=[]
+        for i,name in NAMES.items():
+            info=status.get(unit(i),{})
+            rows.append({"slot":i,"camera":i,"name":name,"configured":i in current,
+                "editable":admin.quiet(info) and info.get("UnitFileState") in ("disabled","static"),
+                "state":info.get("ActiveState","unknown"),
+                "substate":info.get("SubState","unknown"),
+                "bitrate":traffic.get((i,info.get("InvocationID"))) if info.get("ActiveState")=="active" else None,
+                "restarts":int(info["NRestarts"]) if info.get("NRestarts","").isdigit() else None})
+        return {"ok":True,"items":rows}
+    if op=="save" and set(req)=={"op","slot","url"}:
+        i=req["slot"]
+        name=unit(i)
+        # Refuse changes while active, starting, stopping, or externally enabled.
+        info=states([i]).get(name,{})
+        if not admin.quiet(info) or info.get("UnitFileState") not in ("disabled","static"):
+            raise admin.Rejected("Stop the camera stream before changing the URL")
+        try:
+            conf=validate({"name":NAMES[i],"camera":i,"url":req["url"]})
+        except ValueError:
+            raise admin.Rejected("Invalid RTMP/RTMPS publish URL") from None
+        save(i,conf)
+        return {"ok":True}
+    if set(req)!={"op","slots"} or op not in ("start","stop"):
+        raise admin.Rejected("Invalid operation")
+    slots=selected_slots(req["slots"])
+    if op=="start":
+        current=configs()
+        if any(i not in current for i in slots):
+            raise admin.Rejected("Save a publish URL for every selected camera first")
+    admin.run("--no-block",op,*[unit(i) for i in slots])
+    return {"ok":True}
 
 
 def main():
-    # sudoers authorizes this executable with NO arguments only.
-    # --assign is reserved for a real root invocation by an administrator.
     try:
-        if os.geteuid() != 0:
-            raise admin.Rejected("Root required")
-        s = admin.ROOT.lstat()
-        if not stat.S_ISDIR(s.st_mode) or s.st_uid != 0 or stat.S_IMODE(s.st_mode) != 0o700:
+        if os.geteuid()!=0 or len(sys.argv)!=1:
+            raise admin.Rejected("Invalid invocation")
+        s=ROOT.lstat()
+        if not stat.S_ISDIR(s.st_mode) or s.st_uid!=0 or stat.S_IMODE(s.st_mode)!=0o700:
             raise admin.Rejected("Unsafe configuration directory")
-        fd = os.open(admin.ROOT / ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, "r+") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            if len(sys.argv) > 1:
-                if sys.argv[1] != "--assign" or os.environ.get("SUDO_USER") == "arena-operator":
-                    raise admin.Rejected("Invalid invocation")
-                slots = selected_slots([int(i) for i in sys.argv[2:]]) if len(sys.argv) > 2 else []
-                assign(slots)
-                return
-            raw = sys.stdin.buffer.read(4097)
-            if len(raw) > 4096:
-                raise admin.Rejected("Request too large")
-            result = dispatch(json.loads(raw))
+        raw=sys.stdin.buffer.read(8193)
+        if len(raw)>8192:
+            raise admin.Rejected("Request too large")
+        fd=os.open(ROOT/".lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,"r+") as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            result=dispatch(json.loads(raw))
     except admin.Rejected as exc:
-        result = {"ok": False, "error": str(exc)}
+        result={"ok":False,"error":str(exc)}
     except Exception:
-        result = {"ok": False, "error": "Operation not confirmed; check state"}
-    print(json.dumps(result, ensure_ascii=True))
-    if len(sys.argv) > 1:
-        sys.exit(1)
+        result={"ok":False,"error":"Operation not confirmed; check state"}
+    print(json.dumps(result,ensure_ascii=True))
 
 
-if __name__ == "__main__":
+if __name__=="__main__":
     main()
