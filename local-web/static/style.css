@@ -1145,3 +1145,9 @@ video {
 .restream-auto input:disabled { cursor: default; }
 .restream-table td:last-child { text-align: left; }
 .restream-table { min-width: 760px; }
+
+.destination-form {display:grid;gap:10px;max-width:650px;padding:14px 0;}
+.destination-form[hidden], #customPanel[hidden] {display:none;}
+.destination-form label {display:grid;gap:5px;font-size:13px;}
+.destination-form input,.destination-form select {padding:9px;border:1px solid var(--border);border-radius:6px;background:var(--surface-raised);color:var(--text);font:inherit;}
+#customList .restream-button {margin:3px;}

@@ -77,7 +77,7 @@ broken line"""
             with patch.object(server, "source_states", return_value=paths), patch.object(server, "service_states", return_value=states), patch.object(server, "host_metrics", return_value={}), patch.object(server, "encoder_sessions", return_value={123: {"fps": 30}}):
                 data = server.snapshot(Path(d))
         c = data["cameras"][6]
-        self.assertEqual(data["version"], "0.5.1")
+        self.assertEqual(data["version"], "0.5.2")
         self.assertTrue(c["source_ready"])
         self.assertTrue(c["h264"]["ready"])
         self.assertEqual(c["h264"]["inbound_bytes"], 456)

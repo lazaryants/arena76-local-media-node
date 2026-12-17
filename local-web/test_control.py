@@ -82,6 +82,38 @@ class ControlTests(unittest.TestCase):
                 httpd.shutdown()
                 thread.join(timeout=3)
 
+    def test_destination_endpoint_authorization(self):
+        with server.ThreadingHTTPServer(("127.0.0.1", 0), control.ControlHandler) as httpd:
+            httpd.control_token = b"x"*43
+            thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+            thread.start()
+            def request(method, token, data=None, origin=control.ORIGIN):
+                conn = http.client.HTTPConnection("127.0.0.1",httpd.server_port,timeout=3)
+                try:
+                    headers={"Host":control.HOST,"Origin":origin,"Authorization":"Bearer "+token,
+                             "Content-Type":"application/json"}
+                    conn.request(method,"/api/destinations",
+                                 None if data is None else json.dumps(data),headers)
+                    r=conn.getresponse()
+                    return r.status,json.loads(r.read())
+                finally:
+                    conn.close()
+            payload={"op":"create","config":{"name":"Test","camera":1,"url":"rtmp://example.org/live/key"}}
+            try:
+                with patch.object(control,"destination_request",return_value={"ok":True,"items":[]}) as broker:
+                    self.assertEqual(request("GET","wrong")[0],401)
+                    self.assertEqual(request("POST","wrong",payload)[0],401)
+                    self.assertEqual(request("POST","x"*43,payload,"http://evil.invalid")[0],403)
+                    self.assertEqual(request("POST","x"*43,{"op":"shell"})[0],400)
+                    broker.assert_not_called()
+                    self.assertEqual(request("GET","x"*43)[0],200)
+                    broker.assert_called_with({"op":"list"})
+                    self.assertEqual(request("POST","x"*43,payload)[0],200)
+                    broker.assert_called_with(payload)
+            finally:
+                httpd.shutdown()
+                thread.join(timeout=3)
+
     def test_monitor_has_no_post_control(self):
         with server.ThreadingHTTPServer(("127.0.0.1",0), server.Handler) as httpd:
             thread = threading.Thread(target=httpd.serve_forever,daemon=True)

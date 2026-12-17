@@ -55,6 +55,20 @@ def submit_action(payload):
               flush=True)
         return accepted
 
+    
+def destination_request(payload):
+    try:
+        r = subprocess.run(
+            ["/usr/bin/sudo","-n","/usr/local/lib/arena76-destination/destination_admin.py"],
+            input=json.dumps(payload),capture_output=True,text=True,timeout=12,check=False)
+        if r.returncode == 0:
+            result=json.loads(r.stdout)
+            if isinstance(result,dict) and type(result.get("ok")) is bool:
+                return result
+    except (OSError,ValueError,subprocess.SubprocessError):
+        pass
+    return {"ok":False,"error":"Destination broker unavailable or request not confirmed"}
+
 
 class ControlHandler(server.Handler):
     def setup(self):
@@ -74,6 +88,12 @@ class ControlHandler(server.Handler):
         path = urlsplit(self.path).path
         if path == "/api/restreams":
             return self.json_response(200, server.restream_snapshot(control=True))
+        if path == "/api/destinations":
+            auth = self.headers.get_all("Authorization") or []
+            if len(auth)!=1 or not hmac.compare_digest(auth[0].encode("utf-8"), b"Bearer "+self.server.control_token):
+                return self.json_response(401, {"error":"Invalid token"})
+            result = destination_request({"op":"list"})
+            return self.json_response(200 if result["ok"] else 503,result)
         name = "restreams.html" if path in ("/", "/restreams") else path.removeprefix("/")
         if name in ASSETS:
             try:
@@ -89,7 +109,7 @@ class ControlHandler(server.Handler):
     def do_POST(self):
         if not self.allowed_host() or self.headers.get_all("Origin") != [ORIGIN]:
             return self.json_response(403, {"error": "Forbidden"})
-        if self.path not in ("/api/relay/action", "/api/control/unlock"):
+        if self.path not in ("/api/relay/action", "/api/control/unlock", "/api/destinations"):
             return self.json_response(404, {"error": "Not found"})
         auth = self.headers.get_all("Authorization") or []
         expected = b"Bearer " + self.server.control_token
@@ -103,18 +123,23 @@ class ControlHandler(server.Handler):
             if len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdecimal():
                 raise ValueError("Length")
             size = int(lengths[0])
-            if not 0 < size <= 512:
+            if not 0 < size <= (8192 if self.path == "/api/destinations" else 512):
                 raise ValueError("Length")
             payload = json.loads(self.rfile.read(size))
             if self.path == "/api/control/unlock":
                 if payload != {}:
                     raise ValueError("Invalid request")
-            else:
+            elif self.path == "/api/relay/action":
                 command_for(payload)
+            elif not isinstance(payload,dict) or payload.get("op") not in ("create","edit","delete","action"):
+                raise ValueError("Invalid destination request")
         except (OSError, ValueError, TypeError, RecursionError):
             return self.json_response(400, {"error": "Invalid request"})
         if self.path == "/api/control/unlock":
             return self.json_response(200, {"authenticated": True})
+        if self.path == "/api/destinations":
+            result=destination_request(payload)
+            return self.json_response(200 if result["ok"] else 409,result)
         if submit_action(payload):
             return self.json_response(202, {"accepted": True})
         return self.json_response(503, {"error": "Request not confirmed; check state"})

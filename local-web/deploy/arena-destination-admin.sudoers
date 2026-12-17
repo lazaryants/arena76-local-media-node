@@ -1,0 +1,1 @@
+arena-restream ALL=(root) NOPASSWD: /usr/local/lib/arena76-destination/destination_admin.py ""

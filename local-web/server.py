@@ -246,7 +246,7 @@ def snapshot(root):
             "preview_age": preview_age(root, i, time.time()),
         })
     return {
-        "version": "0.5.1",
+        "version": "0.5.2",
         "mediamtx": states.get("mediamtx.service", {}).get("state", "unknown"),
         "sample_time": sampled, "host": host,
         "api_available": paths is not None, "cameras": cameras,
@@ -267,7 +267,7 @@ def restream_snapshot(control=False):
             "relay": service_info(states, relay_unit(path), now),
             "uploader": service_info(states, upload_unit(i), now),
         })
-    return {"version": "0.5.1", "control": control,
+    return {"version": "0.5.2", "control": control,
             "destinations": [{"id": "arena76-remote", "name": "Arena76 Remote",
                               "host": "rtmp.arena76.top", "protocol": "RTMP",
                               "cameras": cameras}]}

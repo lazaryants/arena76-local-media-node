@@ -18,9 +18,12 @@ function lock() {
     byId("controlToken").value = "";
     byId("lockControl").disabled = true;
     if (latest) render(latest);
+    closeEditor();
+    byId("customList").replaceChildren();
+    byId("customPanel").hidden=true;
 }
 function accessInfo() {
-    byId("accessMode").textContent = control ? "SSH control · 0.5.1" : "Read-only · 0.5.1";
+    byId("accessMode").textContent = control ? "SSH control · 0.5.2" : "Read-only · 0.5.2";
     byId("accessInfo").textContent = control
         ? (token ? "Control unlocked. Token is kept only in this tab's memory." : "Enter the server-generated control token to unlock external service controls.")
         : "LAN status only. Connect an SSH tunnel to 127.0.0.1:8089 on the server and open http://127.0.0.1:8089/ locally.";
@@ -183,5 +186,96 @@ authForm.addEventListener("submit",async event => {
     }
 });
 byId("lockControl").addEventListener("click", () => { lock(); accessInfo(); message("Control locked."); });
+const cameraNames=["Volleyball 1","Volleyball 2","Volleyball 3","Volleyball 4","Volleyball 5","Volleyball 6","Curling 1","Curling 2"];
+const editor=byId("destinationForm");
+let editSlot=null, customBusy=false, customPolling=false, customEpoch=0;
+for (const [i,name] of cameraNames.entries()) {
+    const option=element("option",name); option.value=String(i+1);
+    byId("destinationCamera").append(option);
+}
+function closeEditor() {
+    editor.hidden=true; editor.reset(); editSlot=null;
+}
+function openEditor(item=null) {
+    if (!allowed() || customBusy) return;
+    editSlot=item?.slot ?? null;
+    byId("destinationFormTitle").textContent=item?"Edit destination":"Add destination";
+    byId("destinationName").value=item?.name ?? "";
+    byId("destinationCamera").value=String(item?.camera ?? 1);
+    byId("destinationURL").value="";
+    byId("destinationURL").required=!item;
+    byId("destinationHint").textContent=item?"Leave URL blank to keep the current key and address.":"Enter full publish URL, including the stream key. Saved destinations start disabled.";
+    editor.hidden=false; byId("destinationName").focus();
+}
+function renderCustom(items) {
+    const root=byId("customList");
+    root.replaceChildren();
+    if (!items.length) { root.append(element("p","No additional destinations.")); return; }
+    const table=element("table",undefined,"restream-table");
+    const head=table.createTHead().insertRow();
+    for (const label of ["Destination","Camera","Status / outgoing RTMP","Autostart","Actions"]) head.append(element("th",label));
+    const body=table.createTBody();
+    for (const item of items) {
+        const row=body.insertRow();
+        cell(row,item.name).append(element("span",item.protocol+" · "+item.host+(item.port?":"+item.port:""),"sub"));
+        cell(row,cameraNames[item.camera-1]);
+        cell(row).append(statusPill(item),element("span",Number.isFinite(item.bitrate)?item.bitrate.toFixed(2)+" Mbps sent":"Rate unavailable","sub"),element("span","Restarts: "+(item.restarts??"—"),"sub"));
+        const auto=cell(row);
+        auto.append(button(item.enabled==="enabled"?"Enabled — disable":"Disabled — enable",
+            ()=>customAction({op:"action",slot:item.slot,action:item.enabled==="enabled"?"disable":"enable"}),
+            !allowed()||customBusy||!["enabled","disabled"].includes(item.enabled)));
+        const actions=cell(row);
+        const start=["inactive","failed"].includes(item.state);
+        actions.append(button(start?"Start":"Stop",()=>customAction({op:"action",slot:item.slot,action:start?"start":"stop"}),!allowed()||customBusy||!["inactive","failed","active","activating","reloading"].includes(item.state)),
+            button("Edit",()=>openEditor(item),!allowed()||customBusy||!item.editable),
+            button("Delete",()=>customAction({op:"delete",slot:item.slot}),!allowed()||customBusy||!item.editable||item.enabled!=="disabled"));
+    }
+    const wrap=element("div",undefined,"restream-table-wrap"); wrap.append(table); root.append(wrap);
+}
+async function refreshCustom() {
+    byId("customPanel").hidden=!control||!token;
+    byId("addDestination").disabled=!allowed()||customBusy;
+    if (!control||!token||customBusy||customPolling||pending) return;
+    customPolling=true;
+    const epoch=customEpoch, auth=token;
+    try {
+        const r=await fetch("/api/destinations",{headers:{"Authorization":"Bearer "+auth},cache:"no-store",signal:AbortSignal.timeout(15000)});
+        if (epoch!==customEpoch||token!==auth) return;
+        if (r.status===401) { lock(); accessInfo(); return; }
+        const d=await r.json();
+        if (!r.ok||!d.ok) throw Error("Unavailable");
+        renderCustom(d.items);
+    } catch (_) {
+        if (epoch===customEpoch&&token===auth) byId("customList").replaceChildren(element("p","Destination status unavailable."));
+    } finally { customPolling=false; }
+}
+async function customAction(payload,confirmAction=true) {
+    if (!allowed()||customBusy) return;
+    if (confirmAction&&!window.confirm("Apply "+(payload.action||payload.op)+" to this destination?")) return;
+    customBusy=true; customEpoch++;
+    byId("addDestination").disabled=true;
+    byId("customList").replaceChildren(element("p","Updating destination…"));
+    const auth=token;
+    try {
+        const r=await fetch("/api/destinations",{method:"POST",headers:{"Authorization":"Bearer "+auth,"Content-Type":"application/json"},body:JSON.stringify(payload),cache:"no-store",signal:AbortSignal.timeout(16000)});
+        if (token!==auth) return;
+        if (r.status===401) { lock(); accessInfo(); message("Invalid token",true); return; }
+        const d=await r.json();
+        if (!r.ok||!d.ok) { message(d.error||"Request not confirmed",true); return; }
+        closeEditor(); message("Destination request accepted. Check actual status.");
+    } catch (_) { message("Request outcome unknown. Check status before retrying.",true); }
+    finally {
+        customBusy=false; refreshCustom();
+    }
+}
+editor.addEventListener("submit",event=>{
+    event.preventDefault();
+    const config={name:byId("destinationName").value,camera:Number(byId("destinationCamera").value),url:byId("destinationURL").value.trim()};
+    byId("destinationURL").value="";
+    customAction(editSlot===null?{op:"create",config}:{op:"edit",slot:editSlot,config},false);
+});
+byId("addDestination").addEventListener("click",()=>openEditor());
+byId("cancelDestination").addEventListener("click",closeEditor);
 refresh();
 setInterval(refresh,3000);
+setInterval(refreshCustom,3000);
