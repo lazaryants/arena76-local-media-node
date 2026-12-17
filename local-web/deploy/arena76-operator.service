@@ -1,0 +1,23 @@
+[Unit]
+Description=Arena76 restricted operator API
+After=network.target
+
+[Service]
+Type=simple
+User=arena-operator
+Group=www-data
+RuntimeDirectory=arena76-operator
+RuntimeDirectoryMode=0750
+ExecStart=/usr/bin/python3 -B /usr/local/lib/arena76-operator/operator_web.py
+Restart=on-failure
+RestartSec=3
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+# sudo needs to execute the fixed root-owned broker.
+NoNewPrivileges=no
+ReadWritePaths=/etc/arena76/destinations
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

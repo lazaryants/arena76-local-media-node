@@ -1,0 +1,85 @@
+#!/bin/bash
+set -euo pipefail
+export SYSTEMD_PAGER=cat PAGER=cat
+test "$(id -u)" = 0
+SRC=$(cd -- "$(dirname -- "$0")/.." && pwd)
+TLS=/etc/arena76/operator-tls
+PASS=/etc/arena76/operator.htpasswd
+UNIT=/etc/systemd/system/arena76-operator.service
+RULE=/etc/sudoers.d/arena-operator
+SITE=/etc/nginx/sites-available/arena76-operator
+LINK=/etc/nginx/sites-enabled/arena76-operator
+BROKER=/usr/local/lib/arena76-destination/operator_broker.py
+test -f /usr/local/lib/arena76-destination/destination_admin.py
+test "$(stat -c '%u:%a' /etc/arena76/destinations)" = 0:700
+for p in "$UNIT" "$RULE" "$SITE" "$LINK" "$BROKER" "$TLS" "$PASS"; do
+    if [ -e "$p" ] || [ -L "$p" ]; then echo "Existing path: $p; stop"; exit 1; fi
+done
+if id arena-operator >/dev/null 2>&1; then echo "Existing operator system account"; exit 1; fi
+if ss -H -lnt | awk '{print $4}' | grep -Eq ':8443$'; then echo "8443 busy"; exit 1; fi
+visudo -cf "$SRC/deploy/arena-operator.sudoers"
+nginx -t
+# Prompt before touching the persistent installation.
+PASS_TMP=$(mktemp /run/arena76-operator-password-XXXXXXXX)
+trap 'rm -f "$PASS_TMP"' EXIT
+echo "Create password for browser user operator (minimum 12 characters)."
+# Read from terminal, not shell argv, and hash with SHA-512 crypt.
+python3 - "$PASS_TMP" <<'PY'
+import getpass, subprocess, sys
+from pathlib import Path
+p = getpass.getpass("Password: ")
+q = getpass.getpass("Repeat password: ")
+if p != q or len(p) < 12 or "\n" in p or "\r" in p:
+    sys.exit("Password mismatch or too short")
+h = subprocess.run(["/usr/bin/openssl","passwd","-6","-stdin"],input=p+"\n",text=True,capture_output=True,check=True).stdout.strip()
+Path(sys.argv[1]).write_text("operator:"+h+"\n")
+PY
+
+# Local CA: only the public CA certificate is distributed. Do not distribute keys.
+umask 077
+install -d -m 0700 "$TLS"
+openssl req -x509 -newkey rsa:3072 -nodes -days 1825 -sha256 \
+    -subj "/CN=Arena76 Local Operator CA" \
+    -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -keyout "$TLS/ca.key" -out "$TLS/ca.crt"
+openssl req -new -newkey rsa:2048 -nodes -subj "/CN=studio.arena76.top" \
+    -keyout "$TLS/server.key" -out "$TLS/server.csr"
+cat > "$TLS/server.ext" <<'EXT'
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:studio.arena76.top,IP:192.168.1.205
+EXT
+openssl x509 -req -in "$TLS/server.csr" -CA "$TLS/ca.crt" -CAkey "$TLS/ca.key" \
+    -CAcreateserial -days 365 -sha256 -extfile "$TLS/server.ext" -out "$TLS/server.crt"
+openssl verify -CAfile "$TLS/ca.crt" "$TLS/server.crt"
+install -o root -g www-data -m 0640 "$PASS_TMP" "$PASS"
+chown root:www-data "$PASS"
+chmod 0640 "$PASS"
+useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin --gid www-data arena-operator
+install -d -o root -g root -m 0755 /usr/local/lib/arena76-operator /usr/local/share/arena76-operator
+install -o root -g root -m 0644 "$SRC/operator_web.py" /usr/local/lib/arena76-operator/
+install -o root -g root -m 0755 "$SRC/operator_broker.py" "$BROKER"
+for f in operator.html operator.css operator.js; do
+    install -o root -g root -m 0644 "$SRC/static/$f" /usr/local/share/arena76-operator/
+done
+install -o root -g root -m 0440 "$SRC/deploy/arena-operator.sudoers" "$RULE"
+visudo -c
+install -o root -g root -m 0644 "$SRC/deploy/arena76-operator.service" "$UNIT"
+systemctl daemon-reload
+systemctl enable --now arena76-operator.service
+sleep 1
+test -S /run/arena76-operator/api.sock
+printf '{"op":"list"}' | runuser -u arena-operator -- sudo -n "$BROKER" |
+python3 -c 'import json,sys; assert json.load(sys.stdin)["ok"]'
+install -o root -g root -m 0644 "$SRC/deploy/arena76-operator.nginx" "$SITE"
+ln -s "$SITE" "$LINK"
+if ! nginx -t; then rm -f "$LINK"; exit 1; fi
+systemctl reload nginx
+echo "Operator site: https://192.168.1.205:8443/"
+echo "Public CA certificate SHA256 fingerprint:"
+openssl x509 -in "$TLS/ca.crt" -noout -fingerprint -sha256
+install -o root -g root -m 0644 "$TLS/ca.crt" /home/lazaryants/arena76-operator-ca.crt
+echo "Public CA certificate: /home/lazaryants/arena76-operator-ca.crt"
+echo "No destinations assigned; existing media services unchanged."
