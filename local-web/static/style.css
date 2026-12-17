@@ -1100,3 +1100,10 @@ video {
 }
 .local-live .video-container > img,
 .local-live .video-container > .preview-message { display: none !important; }
+
+.local-host-panel {display:grid; grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); gap:8px; margin:0 0 12px;}
+.local-host-panel > div {display:flex; flex-direction:column; gap:4px; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background:var(--panel,transparent);}
+.local-host-panel span {font-size:11px; opacity:.8;}
+.local-host-panel strong {font-size:13px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere;}
+.local-global-controls {margin-bottom:12px; border:1px solid var(--border); border-radius:8px;}
+.local-global-controls button:disabled {opacity:.5; cursor:default;}
