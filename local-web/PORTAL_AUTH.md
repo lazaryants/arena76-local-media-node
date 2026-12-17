@@ -1,0 +1,27 @@
+# Flask session migration (stage 1)
+
+Source: lazaryants/arena-rtmp-node commit 5f4ceb8afd62679e7ae54954f118dc7dc64c532e.
+portal_access_control.py is the original app/access_control.py with only the
+password length policy adapted (6–256 characters). templates/login.html is
+adapted from app/templates/login.html. portal_auth.py uses the original
+Flask signed-session, account revalidation and CSRF patterns with an nginx
+auth_request adapter. Existing sport scopes remain enforced by the operator
+API and root broker. This stage does not yet port Users, Audit UI,
+multi-destination Restreams or Configuration.
+
+Install dependencies if absent: sudo apt install python3-flask gunicorn
+Run python3 -B -m unittest -v, then sudo bash deploy/enable-portal-sessions.sh.
+The migration verifies each existing password interactively against its
+existing SHA512-crypt hash and stores a Werkzeug hash. Passwords are unchanged.
+Existing Basic auth files are kept as rollback copies but nginx no longer
+uses them after migration. TLS certificate and port 8443 unchanged.
+The Flask service is isolated, no sudo privileges. Signed session cookie
+Secure/HttpOnly/SameSite=Lax; logout clears it. Nginx checks authentication
+before forwarding API/HLS requests and verifies camera scope for previews.
+Existing origin/action checks remain in operator API, plus CSRF for POST.
+Login rate-limited per client by nginx. Sessions expire after 12 hours.
+Current roles are fixed to three existing accounts. The admin user store
+is read-only via systemd credentials until Users management is added.
+Port 80 and SSH control remain fallback; no media processes restarted.
+Rollback restores old portal on install failure; retained files require
+inspection before retry. Full integration test in browser is required.

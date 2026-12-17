@@ -1,0 +1,113 @@
+# Separate LAN-only TLS listener; no public port forward.
+limit_req_zone $binary_remote_addr zone=arena_operator_limit:1m rate=10r/s;
+limit_req_zone $binary_remote_addr zone=arena_portal_login:1m rate=1r/s;
+limit_req_zone $binary_remote_addr zone=arena_operator_media:1m rate=100r/s;
+server {
+    listen 192.168.1.205:8443 ssl;
+    server_name studio.arena76.top 192.168.1.205;
+    ssl_certificate /etc/arena76/operator-tls/server.crt;
+    ssl_certificate_key /etc/arena76/operator-tls/server.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    allow 192.168.1.0/24;
+    deny all;
+    auth_basic off;
+    auth_request /_arena_auth;
+    auth_request_set $arena_role $upstream_http_x_arena_operator;
+    root /usr/local/share/arena76-operator;
+    index operator.html;
+    client_max_body_size 8k;
+    limit_req zone=arena_operator_limit burst=30 nodelay;
+    limit_req_status 429;
+    add_header Cache-Control "no-store" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy no-referrer always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" always;
+    location = / { error_page 401 = @portal_login; try_files /operator.html =404; }
+    location @portal_login { return 302 /login; }
+    location = /_arena_auth {
+        internal;
+        auth_request off;
+        proxy_pass http://unix:/run/arena76-portal-auth/auth.sock:/_authorize;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Original-URI $request_uri;
+        proxy_set_header X-Original-Method $request_method;
+        proxy_set_header X-CSRF-Token $http_x_csrf_token;
+        proxy_set_header Authorization "";
+    }
+    location = /login {
+        auth_request off;
+        limit_req zone=arena_portal_login burst=5 nodelay;
+        proxy_pass http://unix:/run/arena76-portal-auth/auth.sock:;
+        proxy_set_header Authorization "";
+    }
+    location = /logout {
+        auth_request off;
+        proxy_pass http://unix:/run/arena76-portal-auth/auth.sock:;
+        proxy_set_header Authorization "";
+    }
+    location = /api/session {
+        auth_request off;
+        proxy_pass http://unix:/run/arena76-portal-auth/auth.sock:;
+        proxy_set_header Authorization "";
+    }
+    location ~ ^/portal-(session\.js|login\.css)$ {
+        auth_request off;
+        try_files $uri =404;
+    }
+    location = /operator.css { auth_request off; try_files $uri =404; }
+    location = /operator.js { auth_request off; try_files $uri =404; }
+    location = /api/operator {
+        proxy_pass http://unix:/run/arena76-operator/api.sock:;
+        proxy_set_header X-Arena-Operator $arena_role;
+        proxy_set_header Authorization "";
+        proxy_set_header Host localhost;
+        proxy_read_timeout 20s;
+    }
+    location ~ ^/preview/[1-8]\.jpg$ {
+        limit_except GET { deny all; }
+        proxy_pass http://127.0.0.1:8088;
+        proxy_set_header Authorization "";
+        proxy_set_header Host 127.0.0.1:8088;
+    }
+    location = /api/remote {
+        proxy_pass http://unix:/run/arena76-operator/api.sock:;
+        proxy_set_header X-Arena-Operator $arena_role;
+        proxy_set_header Authorization "";
+        proxy_set_header Host localhost;
+        proxy_read_timeout 20s;
+    }
+    location = /monitoring {
+        error_page 401 = @portal_login;
+        try_files /operator-monitoring.html =404;
+        add_header Cache-Control "no-store" always;
+        add_header X-Frame-Options DENY always;
+        add_header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" always;
+    }
+    location = /api/status {
+        limit_except GET { deny all; }
+        proxy_pass http://127.0.0.1:8088;
+        proxy_set_header Authorization "";
+        proxy_set_header Host 127.0.0.1:8088;
+    }
+    location ~ ^/(style\.css|theme\.js|local\.js|favicon\.svg|curling-two-sheets\.webp|padel-green-court\.webp|sand-waves-v2\.webp)$ {
+        auth_request off;
+        limit_except GET { deny all; }
+        proxy_pass http://127.0.0.1:8088;
+        proxy_set_header Authorization "";
+        proxy_set_header Host 127.0.0.1:8088;
+    }
+    location ~ ^/(volleyball[1-6]|curling[12])(-h264)?/ {
+        limit_req zone=arena_operator_media burst=100 nodelay;
+        if ($http_sec_fetch_site = cross-site) { return 403; }
+        limit_except GET { deny all; }
+        proxy_pass http://127.0.0.1:8888;
+        proxy_http_version 1.1;
+        proxy_set_header Authorization "";
+        proxy_buffering off;
+        proxy_read_timeout 60s;
+        add_header X-Frame-Options SAMEORIGIN always;
+    }
+    location / { return 404; }
+}

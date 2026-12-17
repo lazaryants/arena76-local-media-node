@@ -12,7 +12,8 @@ import time
 from pathlib import Path
 
 # Isolated Python ignores PYTHONPATH and user site packages.
-sys.path.insert(0, "/usr/local/lib/arena76-destination")
+if __name__ == "__main__":
+    sys.path.insert(0, "/usr/local/lib/arena76-destination")
 from destinations import MAX_SLOTS, read_config, validate, public_config
 
 ROOT = Path("/etc/arena76/destinations")

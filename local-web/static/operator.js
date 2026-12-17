@@ -90,7 +90,7 @@ function render(items){
 async function refresh(){
     if(polling||busy)return;polling=true;const seen=epoch;
     try{
-        const r=await fetch("/api/operator",{cache:"no-store",signal:AbortSignal.timeout(15000)});
+        const r=await window.arenaApi("/api/operator",{cache:"no-store",signal:AbortSignal.timeout(15000)});
         const d=await r.json();
         if(seen!==epoch)return;
         if(!r.ok||!d.ok||!Array.isArray(d.items))throw Error();
@@ -118,7 +118,7 @@ async function submit(payload,text){
     if(!available||busy||remoteBusy)return false;
     busy=true;epoch++;controls();message(text);
     try{
-        const r=await fetch("/api/operator",{method:"POST",headers:{"Content-Type":"application/json","X-Arena-Action":"1"},body:JSON.stringify(payload),cache:"no-store",signal:AbortSignal.timeout(16000)});
+        const r=await window.arenaApi("/api/operator",{method:"POST",headers:{"Content-Type":"application/json","X-Arena-Action":"1"},body:JSON.stringify(payload),cache:"no-store",signal:AbortSignal.timeout(16000)});
         const d=await r.json();
         if(!r.ok||!d.ok){
             if(payload.op==="save")message("Ссылка не сохранена. Проверьте полный RTMP/RTMPS URL и остановите трансляцию перед изменением.",true);
@@ -177,7 +177,7 @@ async function remoteRefresh(){
     if(role!=="admin"||$("remoteSection").hidden||remoteBusy||remotePolling||busy)return;
     remotePolling=true;const seen=remoteEpoch;
     try{
-        const r=await fetch("/api/remote",{cache:"no-store",signal:AbortSignal.timeout(15000)});
+        const r=await window.arenaApi("/api/remote",{cache:"no-store",signal:AbortSignal.timeout(15000)});
         const d=await r.json();if(seen!==remoteEpoch)return;
         if(!r.ok||!d.ok)throw Error();
         remoteRender(d.items);
@@ -192,7 +192,7 @@ async function remoteAction(target,action,slots){
     for(const b of $("remoteSection").querySelectorAll("button"))b.disabled=true;
     $("remoteMessage").textContent="Команда отправляется…";
     try{
-        const r=await fetch("/api/remote",{method:"POST",headers:{"Content-Type":"application/json","X-Arena-Action":"1"},body:JSON.stringify({op:"remote_action",target,action,slots}),cache:"no-store",signal:AbortSignal.timeout(16000)});
+        const r=await window.arenaApi("/api/remote",{method:"POST",headers:{"Content-Type":"application/json","X-Arena-Action":"1"},body:JSON.stringify({op:"remote_action",target,action,slots}),cache:"no-store",signal:AbortSignal.timeout(16000)});
         const d=await r.json();if(!r.ok||!d.ok)throw Error();
         $("remoteMessage").textContent="Команда принята. Проверьте состояние служб.";
     }catch(_){$("remoteMessage").textContent="Результат не подтверждён. Проверьте состояние перед повтором."}

@@ -1,5 +1,6 @@
 (() => {
-    const STORAGE_KEY = 'arena-ui-theme';
+    let STORAGE_KEY = 'arena-ui-theme';
+    let defaultTheme = 'dark';
     const THEMES = {
         dark: { icon: '☾', label: 'Dark' },
         ice: { icon: '❄', label: 'Ice' },
@@ -16,10 +17,10 @@
 
     function readTheme() {
         try {
-            return normalizeTheme(localStorage.getItem(STORAGE_KEY));
+            return normalizeTheme(localStorage.getItem(STORAGE_KEY) || defaultTheme);
         } catch (_error) {
             // Storage may be unavailable in privacy-restricted browsers.
-            return 'dark';
+            return defaultTheme;
         }
     }
 
@@ -137,6 +138,11 @@
         });
     }
 
+    window.arenaThemeSetAccount = username => {
+        STORAGE_KEY = 'arena-ui-theme:' + username;
+        defaultTheme = username === 'volleyball' ? 'sand' : username === 'curling' ? 'ice' : 'dark';
+        applyTheme(readTheme());
+    };
     applyTheme(readTheme());
 
     if (document.readyState === 'loading') {

@@ -11,7 +11,8 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.path.insert(0, "/usr/local/lib/arena76-destination")
+if __name__ == "__main__":
+    sys.path.insert(0, "/usr/local/lib/arena76-destination")
 import destination_admin as admin
 from destinations import validate, read_config
 

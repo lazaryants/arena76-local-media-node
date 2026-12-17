@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sign in · Arena76 Local</title>
+    <script src="/theme.js"></script><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/portal-login.css">
+
+</head>
+<body>
+    <main class="panel login-card">
+        <h1>Arena76 Local</h1>
+        <p>Вход в систему управления трансляциями</p>
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label for="username">Логин</label>
+            <input id="username" name="username" autocomplete="username" required>
+            <label for="password">Пароль</label>
+            <input id="password" name="password" type="password"
+                   autocomplete="current-password" required>
+            <button class="btn btn-primary" type="submit">Войти</button>
+        </form>
+        {% if error %}<div class="login-error">{{ error }}</div>{% endif %}
+    </main>
+</body>
+</html>

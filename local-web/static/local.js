@@ -243,7 +243,7 @@ async function refresh() {
     if (busy) return;
     busy = true;
     try {
-        const response = await fetch("/api/status", {cache: "no-store", signal: AbortSignal.timeout(12000)});
+        const response = await (window.arenaApi || fetch)("/api/status", {cache: "no-store", signal: AbortSignal.timeout(12000)});
         if (!response.ok) throw Error("Status unavailable");
         const data = await response.json();
         node.textContent = "MediaMTX: " + data.mediamtx + " · API: " + (data.api_available ? "available" : "unavailable") + " · VPS delivery not verified";
@@ -270,15 +270,32 @@ async function refresh() {
 }
 
 const toggle = document.getElementById("detailsToggle");
-toggle.addEventListener("click", () => {
-    const hidden = grid.classList.toggle("details-hidden");
+function readPreference(key, fallback) {
+    try { return localStorage.getItem(key) ?? fallback; } catch (_) { return fallback; }
+}
+function writePreference(key,value) { try { localStorage.setItem(key,value); } catch (_) {} }
+const layoutPrefix = location.port === "8443" ? "arena-admin-" : "arena-local-";
+function setDetails(hidden) {
+    grid.classList.toggle("details-hidden",hidden);
     toggle.textContent = hidden ? "Show details" : "Hide details";
     toggle.setAttribute("aria-pressed", String(hidden));
+}
+function setColumns(value) {
+    const columns = ["1","2","3","4"].includes(value) ? value : "4";
+    grid.classList.remove("columns-1","columns-2","columns-3","columns-4");
+    grid.classList.add("columns-" + columns);
+    document.querySelectorAll("[data-columns]").forEach(b => b.classList.toggle("active",b.dataset.columns===columns));
+}
+setDetails(readPreference(layoutPrefix+"details-hidden","false")==="true");
+setColumns(readPreference(layoutPrefix+"columns","4"));
+toggle.addEventListener("click", () => {
+    const hidden=!grid.classList.contains("details-hidden");
+    setDetails(hidden);
+    writePreference(layoutPrefix+"details-hidden",String(hidden));
 });
 document.querySelectorAll("[data-columns]").forEach(button => button.addEventListener("click", () => {
-    grid.classList.remove("columns-1","columns-2","columns-3","columns-4");
-    grid.classList.add("columns-" + button.dataset.columns);
-    document.querySelectorAll("[data-columns]").forEach(b => b.classList.toggle("active", b === button));
+    setColumns(button.dataset.columns);
+    writePreference(layoutPrefix+"columns",button.dataset.columns);
 }));
 document.getElementById("allLive").addEventListener("click", () => playback.forEach(setLive => setLive(true)));
 document.getElementById("allPreview").addEventListener("click", () => playback.forEach(setLive => setLive(false)));
