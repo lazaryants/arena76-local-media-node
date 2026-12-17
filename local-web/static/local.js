@@ -10,6 +10,76 @@ function cardFor(camera) {
     const card = document.createElement("article");
     card.className = "stream-card";
     card.innerHTML = '<div class="stream-card-header"><div class="stream-title"><span class="stream-emoji"></span><span class="stream-name"></span></div><span class="status stale">Unknown</span></div><div class="video-container"><img alt="" style="width:100%;height:100%;object-fit:contain"><span class="preview-message" style="position:absolute;inset:0;display:grid;place-items:center;color:#fff;text-align:center;padding:12px">Preview unavailable</span></div><div class="stream-details"><div class="detail-panel"><div class="panel-title">Local input</div><div class="tech-row"><span class="tech-label">MediaMTX path</span><span class="tech-value path"></span></div><div class="tech-row"><span class="tech-label">Source</span><span class="tech-value source"></span></div></div><div class="detail-panel"><div class="panel-title">Encoder / preview</div><div class="tech-row"><span class="tech-label">Worker</span><span class="tech-value worker"></span></div><div class="tech-row"><span class="tech-label">JPEG age</span><span class="tech-value age"></span></div><div class="tech-row"><span class="tech-label">VPS delivery</span><span class="tech-value">Not measured</span></div></div></div>';
+    const container = card.querySelector(".video-container");
+    const toolbar = document.createElement("div");
+    toolbar.className = "local-playback-controls";
+    const mode = document.createElement("button");
+    mode.type = "button";
+    mode.textContent = "Live";
+    mode.setAttribute("aria-pressed", "false");
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.textContent = "Reconnect";
+    retry.hidden = true;
+    const note = document.createElement("span");
+    note.textContent = "JPEG preview";
+    toolbar.append(mode, retry, note);
+    container.after(toolbar);
+    let frame = null;
+    let retryTimer = null;
+    // Only the eight known MediaMTX paths can be requested.
+    const path = camera.id <= 6 ? "volleyball" + camera.id : "curling" + (camera.id - 6);
+    function stopLive() {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+        if (frame) { frame.remove(); frame = null; }
+    }
+    function startLive() {
+        stopLive();
+        const player = document.createElement("iframe");
+        player.className = "local-hls-player";
+        player.title = camera.name + " live HLS";
+        player.allow = "autoplay; fullscreen; picture-in-picture";
+        player.allowFullscreen = true;
+        player.setAttribute("scrolling", "no");
+        frame = player;
+        player.addEventListener("load", () => {
+            if (frame !== player) return;
+            // Retry an upstream error page, not a working MediaMTX player.
+            // The built-in player handles stream reconnection itself.
+            try {
+                if (!player.contentDocument?.querySelector("video")) {
+                    note.textContent = "Player unavailable — retrying";
+                    retryTimer = setTimeout(() => { if (frame === player) startLive(); }, 5000);
+                } else {
+                    note.textContent = "HLS · use player controls for sound";
+                }
+            } catch (_) { note.textContent = "HLS · use player controls for sound"; }
+        });
+        player.src = "/" + path + "/?controls=true&muted=true&autoplay=true&playsInline=true";
+        note.textContent = "Opening HLS…";
+        container.append(player);
+    }
+    mode.addEventListener("click", () => {
+        const live = !card.classList.contains("local-live");
+        card.classList.toggle("local-live", live);
+        mode.textContent = live ? "Preview" : "Live";
+        mode.setAttribute("aria-pressed", String(live));
+        retry.hidden = !live;
+        if (live) {
+            const img = card.querySelector("img");
+            img.onload = img.onerror = null;
+            img.removeAttribute("src");
+            startLive();
+        } else {
+            stopLive();
+            note.textContent = "JPEG preview";
+            refresh();
+        }
+    });
+    retry.addEventListener("click", () => {
+        if (card.classList.contains("local-live")) startLive();
+    });
     card.querySelector(".stream-emoji").textContent = camera.id <= 6 ? "🏐" : "🥌";
     card.querySelector(".stream-name").textContent = camera.name;
     card.querySelector(".path").textContent = camera.path;
@@ -29,6 +99,7 @@ function refreshCamera(camera) {
     card.querySelector(".source").textContent = camera.source_ready === null ? "Unknown" : camera.source_ready ? "Ready" : "Not ready";
     card.querySelector(".worker").textContent = camera.worker;
     card.querySelector(".age").textContent = camera.preview_age === null ? "Unavailable" : camera.preview_age + " s";
+    if (card.classList.contains("local-live")) return;
     const img = card.querySelector("img");
     const message = card.querySelector(".preview-message");
     if (camera.preview_age !== null) {
