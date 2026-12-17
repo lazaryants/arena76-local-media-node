@@ -63,3 +63,45 @@ nginx routes described above.
 ## Updating an existing 0.3 installation
 
 Pull dev/local-web with --ff-only, run the local-web unittest suite, back up the active nginx site, then install only the revised nginx site file. Test nginx -t before reloading. Restart only arena76-local-web.service. No worker or MediaMTX restart. Verify /api/status (version 0.4), one H.264 and one H.265 player, and all service statuses. Encoder session data may be unavailable if nvidia-smi does not return complete rows under the web service account. Do not broaden service privileges solely to show telemetry. All Live may still encounter the HTTP/1.1 browser connection limit; All Preview releases players.
+
+
+## Restreams 0.5.0
+
+The existing LAN monitor remains read-only. /restreams shows the preconfigured
+Arena76 Remote destination, H.264 readiness, relay state, autostart and JPEG
+uploader state. No actual RTMP URLs or keys are exposed. Start and Stop act
+only on an individual relay, not its enablement or the JPEG/encoder services.
+
+Control is a separate loopback-only HTTP process on 127.0.0.1:8089, not proxied
+by nginx. Use an SSH local forward (bind it to client loopback):
+
+    ssh -N -L 127.0.0.1:8089:127.0.0.1:8089 lazaryants@192.168.1.205
+
+Then open http://127.0.0.1:8089/ on the SSH client. Read the generated token
+locally on the server with sudo cat /etc/arena76/restream-control.token.
+Never paste that token into chat, URLs, logs or shared screenshots. The browser
+stores it only in the page's memory; the control service reads it using systemd
+LoadCredential. Host, Origin, JSON schema and bearer token are checked on POST.
+No CORS, no cookie-based control. This is an operator token, not multi-user
+authentication. Do not expose port 8089 or add an nginx proxy to it.
+
+Initial installation after tests, from local-web:
+
+    sudo bash deploy/install-restream-control.sh
+
+The installer creates a dedicated nologin account, installs root-owned copies
+of control code, grants exactly 16 sudo commands (start/stop of eight known
+VPS relay units) and starts the control service. No wildcard or arbitrary
+systemctl operation. No access to the existing stream credentials is needed.
+The normal monitor account receives no new privileges. The command uses
+systemctl --no-block; HTTP 202 means accepted, not confirmed running/stopped.
+The UI polls observed state. Audit messages are in the control service journal.
+Do not use the installer to replace unexpected existing privilege configuration.
+Restart only arena76-local-web.service to load the LAN page. No nginx changes
+or media service restart required. Autostart changes, group operations, JPEG
+control, editing destinations and user accounts are deferred.
+
+Tests: python3 -B -m unittest -v in local-web. The HTTP tests mock command
+submission; no real relay operation is performed. On the real server verify
+that stopping one test relay leaves its H.264 source and JPEG uploader running,
+then start it again. Check sudo -l -U arena-restream for exact privileges.

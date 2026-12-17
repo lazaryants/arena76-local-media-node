@@ -1,0 +1,17 @@
+# Exact commands only; no wildcard, shell or arbitrary unit.
+arena-restream ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block start arena-volleyball-vps@1.service
+arena-restream ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block stop arena-volleyball-vps@1.service
+arena-restream ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block start arena-volleyball-vps@2.service
+arena-restream ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block stop arena-volleyball-vps@2.service
+arena-restream ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block start arena-volleyball-vps@3.service
+arena-restream ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block stop arena-volleyball-vps@3.service
+arena-restream ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block start arena-volleyball-vps@4.service
+arena-restream ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block stop arena-volleyball-vps@4.service
+arena-restream ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block start arena-volleyball-vps@5.service
+arena-restream ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block stop arena-volleyball-vps@5.service
+arena-restream ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block start arena-volleyball-vps@6.service
+arena-restream ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block stop arena-volleyball-vps@6.service
+arena-restream ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block start arena-curling-vps@1.service
+arena-restream ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block stop arena-curling-vps@1.service
+arena-restream ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block start arena-curling-vps@2.service
+arena-restream ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block stop arena-curling-vps@2.service

@@ -1112,3 +1112,26 @@ video {
 .local-codec-group { display: inline-flex; gap: 3px; align-items: center; flex-wrap: wrap; }
 .local-codec-group button[aria-pressed="true"] { color: var(--primary); background: var(--surface-raised); border-color: var(--border-strong); }
 .local-playback-controls button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* Restreams 0.5: shared layout for LAN status and the SSH-only control site. */
+.restream-main { max-width: 1300px; margin: 0 auto; }
+.restream-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; margin-bottom: 14px; }
+.restream-panel h2 { font-size: 18px; margin: 0 0 6px; }
+.restream-panel p { color: var(--text-muted); font-size: 13px; line-height: 1.5; margin: 6px 0; }
+.restream-panel a { color: var(--primary); }
+.restream-auth { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin: 12px 0; }
+.restream-auth[hidden] { display: none; }
+.restream-auth input { width: min(340px,100%); padding: 9px; border: 1px solid var(--border); background: var(--control-background); border-radius: 6px; color: var(--text); }
+.restream-button { border: 1px solid var(--border-strong); color: var(--text); background: var(--surface-raised); border-radius: 7px; padding: 7px 13px; font: inherit; font-size: 13px; cursor: pointer; }
+.restream-button:disabled { opacity: .48; cursor: default; }
+.restream-button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.restream-table-wrap { overflow-x: auto; }
+.restream-table { width: 100%; border-collapse: collapse; min-width: 620px; font-size: 13px; }
+.restream-table th, .restream-table td { border-bottom: 1px solid var(--border); padding: 12px 9px; text-align: left; }
+.restream-table th { color: var(--text-muted); font-size: 11px; text-transform: uppercase; }
+.restream-table td:last-child { text-align: right; }
+.restream-table .sub { display: block; font-size: 11px; margin-top: 4px; color: var(--text-muted); }
+.restream-summary { display: flex; flex-wrap: wrap; gap: 24px; padding: 12px 0; font-size: 13px; }
+.restream-summary strong { font-size: 21px; display: block; margin-top: 5px; }
+.restream-message { min-height: 1.6em; overflow-wrap: anywhere; }
+.restream-message.error { color: var(--error); }

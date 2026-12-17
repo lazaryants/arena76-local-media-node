@@ -16,7 +16,8 @@ from urllib.request import build_opener, ProxyHandler
 
 STATIC = Path(__file__).resolve().parent / "static"
 ASSETS = {"index.html", "style.css", "theme.js", "local.js", "favicon.svg",
-          "curling-two-sheets.webp", "padel-green-court.webp", "sand-waves-v2.webp"}
+          "curling-two-sheets.webp", "padel-green-court.webp", "sand-waves-v2.webp",
+          "restreams.html", "restreams.js"}
 CAMERAS = [
     (i, f"volleyball{i}", f"Volleyball {i}", f"arena-volleyball@{i}.service")
     for i in range(1, 7)
@@ -245,11 +246,31 @@ def snapshot(root):
             "preview_age": preview_age(root, i, time.time()),
         })
     return {
-        "version": "0.4",
+        "version": "0.5.0",
         "mediamtx": states.get("mediamtx.service", {}).get("state", "unknown"),
         "sample_time": sampled, "host": host,
         "api_available": paths is not None, "cameras": cameras,
     }
+
+
+def restream_snapshot(control=False):
+    # Restreams does not need GPU sampling or access to protected RTMP URLs.
+    states = service_states()
+    paths = source_states()
+    now = time.monotonic()
+    cameras = []
+    for i, path, label, unit in CAMERAS:
+        cameras.append({
+            "id": i, "name": label,
+            "local_ready": None if paths is None else
+                (paths.get(path + "-h264", {}).get("ready") is True),
+            "relay": service_info(states, relay_unit(path), now),
+            "uploader": service_info(states, upload_unit(i), now),
+        })
+    return {"version": "0.5.0", "control": control,
+            "destinations": [{"id": "arena76-remote", "name": "Arena76 Remote",
+                              "host": "rtmp.arena76.top", "protocol": "RTMP",
+                              "cameras": cameras}]}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -283,6 +304,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Sec-Fetch-Site") == "cross-site":
             return self.send_data(403, b"Forbidden", "text/plain")
         path = urlsplit(self.path).path
+        if path == "/api/restreams":
+            return self.send_data(200, json.dumps(restream_snapshot()).encode(), "application/json")
         if path == "/api/status":
             return self.send_data(200, json.dumps(snapshot(self.server.preview_root)).encode(), "application/json")
         match = re.fullmatch(r"/preview/([1-8])\.jpg", path)
@@ -296,7 +319,7 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
             return self.send_data(404, b"Preview unavailable", "text/plain")
-        name = "index.html" if path == "/" else path.removeprefix("/")
+        name = "index.html" if path == "/" else "restreams.html" if path == "/restreams" else path.removeprefix("/")
         if name in ASSETS:
             try:
                 data = (STATIC / name).read_bytes()
