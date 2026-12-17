@@ -5,6 +5,7 @@ test "$(id -u)" = 0
 SRC=$(cd -- "$(dirname -- "$0")/.." && pwd)
 TLS=/etc/arena76/operator-tls
 PASS=/etc/nginx/arena76-operator.htpasswd
+ADMIN=/etc/nginx/arena76-admin.htpasswd
 UNIT=/etc/systemd/system/arena76-operator.service
 RULE=/etc/sudoers.d/arena-operator
 SITE=/etc/nginx/sites-available/arena76-operator
@@ -14,7 +15,7 @@ test -f /usr/local/lib/arena76-destination/destination_admin.py
 test "$(stat -c '%u:%a' /etc/arena76/destinations)" = 0:700
 STREAM_UNIT=/etc/systemd/system/arena-operator-stream@.service
 STREAM_DIR=/etc/arena76/operator-streams
-for p in "$UNIT" "$RULE" "$SITE" "$LINK" "$BROKER" "$TLS" "$PASS" "$STREAM_UNIT" "$STREAM_DIR"; do
+for p in "$UNIT" "$RULE" "$SITE" "$LINK" "$BROKER" "$TLS" "$PASS" "$ADMIN" "$STREAM_UNIT" "$STREAM_DIR"; do
     if [ -e "$p" ] || [ -L "$p" ]; then echo "Existing path: $p; stop"; exit 1; fi
 done
 if id arena-operator >/dev/null 2>&1; then echo "Existing operator system account"; exit 1; fi
@@ -24,14 +25,14 @@ nginx -t
 # Prompt before touching the persistent installation.
 PASS_TMP=$(mktemp /run/arena76-operator-password-XXXXXXXX)
 trap 'rm -f "$PASS_TMP"' EXIT
-echo "Create separate passwords for volleyball and curling (minimum 6 characters)."
+echo "Create separate passwords for volleyball, curling and admin (minimum 6 characters)."
 # Read from terminal, not shell argv, and hash with SHA-512 crypt.
 python3 - "$PASS_TMP" <<'PY'
 import getpass, subprocess, sys
 from pathlib import Path
-previous = None
+used = set()
 lines = []
-for username in ("volleyball", "curling"):
+for username in ("volleyball", "curling", "admin"):
     while True:
         p = getpass.getpass(f"{username} password: ")
         q = getpass.getpass(f"{username} repeat password: ")
@@ -39,13 +40,13 @@ for username in ("volleyball", "curling"):
             print("Passwords differ; try again.", file=sys.stderr)
         elif len(p) < 6 or any(c in p for c in "\n\r\0"):
             print("Use at least 6 characters; try again.", file=sys.stderr)
-        elif p == previous:
-            print("Choose a different password for the second account.", file=sys.stderr)
+        elif p in used:
+            print("Choose a different password for each account.", file=sys.stderr)
         else:
             break
     h = subprocess.run(["/usr/bin/openssl","passwd","-6","-stdin"],input=p+"\n",text=True,capture_output=True,check=True).stdout.strip()
     lines.append(username+":"+h)
-    previous = p
+    used.add(p)
 Path(sys.argv[1]).write_text("\n".join(lines)+"\n")
 
 PY
@@ -72,12 +73,16 @@ openssl verify -CAfile "$TLS/ca.crt" "$TLS/server.crt"
 install -o root -g www-data -m 0640 "$PASS_TMP" "$PASS"
 chown root:www-data "$PASS"
 chmod 0640 "$PASS"
+grep '^admin:' "$PASS" > "$ADMIN"
+chown root:www-data "$ADMIN"
+chmod 0640 "$ADMIN"
 runuser -u www-data -- test -r "$PASS"
+runuser -u www-data -- test -r "$ADMIN"
 useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin --gid www-data arena-operator
 install -d -o root -g root -m 0755 /usr/local/lib/arena76-operator /usr/local/share/arena76-operator
 install -o root -g root -m 0644 "$SRC/operator_web.py" /usr/local/lib/arena76-operator/
 install -o root -g root -m 0755 "$SRC/operator_broker.py" "$BROKER"
-for f in operator.html operator.css operator.js; do
+for f in operator.html operator.css operator.js operator-monitoring.html; do
     install -o root -g root -m 0644 "$SRC/static/$f" /usr/local/share/arena76-operator/
 done
 install -o root -g root -m 0440 "$SRC/deploy/arena-operator.sudoers" "$RULE"
@@ -89,9 +94,9 @@ systemctl daemon-reload
 systemctl enable --now arena76-operator.service
 sleep 1
 test -S /run/arena76-operator/api.sock
-for role in volleyball curling; do
+for role in volleyball curling admin; do
     printf '{"op":"list","role":"%s"}' "$role" | runuser -u arena-operator -- sudo -n "$BROKER" |
-    python3 -c 'import json,sys; role=sys.argv[1]; d=json.load(sys.stdin); assert d["ok"] and d["role"]==role; assert [i["camera"] for i in d["items"]]==(list(range(1,7)) if role=="volleyball" else [7,8]); print(role, "OK")' "$role"
+    python3 -c 'import json,sys; role=sys.argv[1]; d=json.load(sys.stdin); assert d["ok"] and d["role"]==role; assert [i["camera"] for i in d["items"]]=={"volleyball":list(range(1,7)),"curling":[7,8],"admin":list(range(1,9))}[role]; print(role, "OK")' "$role"
 done
 install -o root -g root -m 0644 "$SRC/deploy/arena76-operator.nginx" "$SITE"
 ln -s "$SITE" "$LINK"

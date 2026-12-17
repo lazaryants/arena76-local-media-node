@@ -1,3 +1,43 @@
-*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,sans-serif;background:#f4f5f2;color:#20352b}header{background:#14523d;color:white;display:flex;justify-content:space-between;align-items:center;padding:16px max(4vw,16px)}header strong{font-size:23px}header small{display:block}header a{color:white}main{max-width:1250px;margin:24px auto;padding:0 18px}h1{margin-bottom:8px}.summary{display:flex;flex-wrap:wrap;gap:16px;margin:20px 0}.summary>div{background:white;border:1px solid #d9e2d9;border-radius:10px;padding:12px 20px;flex:1;min-width:140px}.summary strong{display:block;font-size:28px}.toolbar{display:flex;gap:10px;flex-wrap:wrap}button{font:inherit;border:1px solid #b9c9bf;background:white;color:inherit;border-radius:8px;padding:12px 16px;cursor:pointer}button:disabled{opacity:.45;cursor:default}button.primary{background:#146b46;color:white;border-color:#146b46}button.stop{color:#a12a25;border-color:#cda5a1}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:14px}.camera{border:2px solid #dbe3dd;background:white;border-radius:12px;overflow:hidden}.camera.chosen{border-color:#14784c}.camera label{display:flex;align-items:center;gap:12px;padding:12px;font-weight:650;cursor:pointer}.camera input{width:22px;height:22px;accent-color:#146b46;flex-shrink:0}.camera img{display:block;width:100%;aspect-ratio:16/9;background:#18201c;object-fit:contain}.detail{padding:12px}.detail small{display:block;color:#54635c}.live{color:#146b46;font-weight:700}.warn{color:#976410;font-weight:700}.error{color:#b22f29;font-weight:700}footer{margin:24px 0;font-size:14px;color:#526258}#message{min-height:25px}button:focus-visible,input:focus-visible{outline:3px solid #3989bf;outline-offset:2px}
 
-.url-editor{display:grid;gap:7px;margin-top:12px}.url-editor[hidden]{display:none}.url-editor input{width:100%;min-width:0;border:1px solid #b9c9bf;border-radius:7px;padding:10px;font:inherit}.url-editor button,.url-button{font-size:14px;padding:8px 10px}.url-editor small{font-size:12px}.url-actions{display:flex;gap:6px;flex-wrap:wrap}.configured{font-weight:600;color:#146b46;margin-top:7px}.unconfigured{color:#976410;margin-top:7px}
+/* Portal shares the original Arena76 theme and topbar. Scoped to this page. */
+.operator-portal main{max-width:1500px;margin:22px auto;padding:0 0 12px}
+.operator-portal .portal-nav a[hidden],.operator-portal section[hidden]{display:none}
+.operator-portal .account-slot{width:auto;min-width:105px}
+.operator-portal .page-heading{margin:0 0 10px}
+.operator-portal .operator-intro,.operator-portal #message,.operator-portal #remoteMessage,.operator-portal footer{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 15px;line-height:1.5;font-size:14px;color:var(--text)}
+.operator-portal .summary{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0}
+.operator-portal .summary>div{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 18px;flex:1;min-width:138px;color:var(--text-muted);font-size:13px}
+.operator-portal .summary strong{display:block;font-size:27px;color:var(--text);margin-top:5px}
+.operator-portal .toolbar{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:12px 0;padding:10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface)}
+.operator-portal main button{font:inherit;font-size:14px;border:1px solid var(--border-strong);background:var(--surface-raised);color:var(--text);border-radius:8px;padding:9px 13px;cursor:pointer}
+.operator-portal main button:disabled{opacity:.42;cursor:default}
+.operator-portal main button.primary{background:var(--primary-strong);color:white;border-color:var(--primary)}
+.operator-portal main button.stop{color:var(--error);border-color:var(--error)}
+.operator-portal .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(255px,1fr));gap:13px;align-items:start;margin-top:12px}
+.operator-portal .camera{border:1px solid var(--border);background:var(--surface);border-radius:var(--radius);overflow:hidden;color:var(--text)}
+.operator-portal .camera.chosen{outline:2px solid var(--primary);outline-offset:-2px}
+.operator-portal .camera>label{display:flex;align-items:center;gap:10px;padding:12px;font-weight:700;cursor:pointer}
+.operator-portal .camera input[type=checkbox]{width:20px;height:20px;accent-color:var(--primary);flex-shrink:0}
+.operator-portal .camera img{display:block;width:100%;aspect-ratio:16/9;background:#111a20;object-fit:contain}
+.operator-portal .detail{padding:12px;display:grid;gap:5px}
+.operator-portal .detail small{display:block;color:var(--text-muted);font-size:12px}
+.operator-portal .live{color:var(--success);font-weight:700}
+.operator-portal .warn{color:var(--warning);font-weight:700}
+.operator-portal .error{color:var(--error)!important;font-weight:700}
+.operator-portal footer{margin:20px 0;font-size:12px;color:var(--text-muted)}
+.operator-portal #message,.operator-portal #remoteMessage{min-height:44px}
+.operator-portal main button:focus-visible,.operator-portal main input:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.operator-portal .url-editor{display:grid;gap:7px;margin-top:8px}
+.operator-portal .url-editor[hidden]{display:none}
+.operator-portal .url-editor input{width:100%;min-width:0;border:1px solid var(--border-strong);border-radius:7px;padding:9px;font:inherit;color:var(--text);background:var(--control-background)}
+.operator-portal .url-editor button,.operator-portal .url-button{font-size:13px;padding:7px 10px}
+.operator-portal .url-actions{display:flex;gap:6px;flex-wrap:wrap}
+.operator-portal .configured{font-weight:600;color:var(--success)!important}
+.operator-portal .unconfigured{color:var(--warning)!important}
+.operator-portal .individual{margin-top:8px}
+.operator-portal .individual button{flex:1}
+.operator-portal .remote-line{padding:10px 0 2px;border-top:1px solid var(--border);margin-top:7px;display:grid;gap:6px}
+.operator-portal .monitor-only-label{display:none}
+.operator-portal.monitor-only #broadcastSection .toolbar,.operator-portal.monitor-only #broadcastSection .url-button,.operator-portal.monitor-only #broadcastSection .url-editor,.operator-portal.monitor-only #broadcastSection .individual,.operator-portal.monitor-only #broadcastSection input[type=checkbox],.operator-portal.monitor-only #broadcastSection .operator-intro,.operator-portal.monitor-only #broadcastSection .summary>div:nth-child(2),.operator-portal.monitor-only #broadcastSection .configured,.operator-portal.monitor-only #broadcastSection .unconfigured{display:none}
+.operator-portal.monitor-only .monitor-only-label{display:block}
+@media(max-width:650px){.operator-portal .cards{grid-template-columns:repeat(auto-fit,minmax(205px,1fr))}.operator-portal .topbar-actions{flex-wrap:wrap;gap:5px}.operator-portal .nav-menu{flex-wrap:wrap}.operator-portal .toolbar button{flex:1}}

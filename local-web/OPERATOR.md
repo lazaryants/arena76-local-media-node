@@ -48,3 +48,20 @@ never a shell argument. Operator can choose an RTMP/RTMPS recipient;
 grant access only to trusted broadcast staff. Audit:
  journalctl -u arena76-operator
 No operator relay starts during installation.
+
+
+## Unified portal upgrade
+
+For installed 0.6 with volleyball/curling accounts, run tests then
+sudo bash deploy/update-unified-portal.sh. The updater prompts for a distinct
+admin password, preserves operator passwords and TLS certificate, and backs
+up the portal. All accounts use the same HTTPS URL. Admin sees all eight
+operator streams, individual/group controls, a full Monitoring page and
+Arena76 Remote (relay and JPEG start/stop and individual autostart).
+Operator cards now include individual Start and Stop. Their Monitoring
+tab shows their own preview cards without controls. Full detailed Monitoring
+and HLS on HTTPS are admin-only. Existing HTTP/SSH services remain as fallback;
+HTTP monitoring is still LAN-readable. The SSH control site retains arbitrary
+additional destination CRUD. No media service restarts.
+
+Fresh installations now prompt for all three accounts and install the unified portal directly. All pages share the existing theme picker and four themes. The simplified Monitoring view shows local H.264 readiness and JPEG previews; full HLS and host metrics are reserved for admin. Existing port 80 is intentionally not disabled by this upgrade.

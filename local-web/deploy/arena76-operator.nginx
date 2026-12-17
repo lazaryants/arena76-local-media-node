@@ -1,5 +1,6 @@
 # Separate LAN-only TLS listener; no public port forward.
 limit_req_zone $binary_remote_addr zone=arena_operator_limit:1m rate=10r/s;
+limit_req_zone $binary_remote_addr zone=arena_operator_media:1m rate=100r/s;
 server {
     listen 192.168.1.205:8443 ssl;
     server_name studio.arena76.top 192.168.1.205;
@@ -35,6 +36,46 @@ server {
         proxy_pass http://127.0.0.1:8088;
         proxy_set_header Authorization "";
         proxy_set_header Host 127.0.0.1:8088;
+    }
+    location = /api/remote {
+        auth_basic_user_file /etc/nginx/arena76-admin.htpasswd;
+        proxy_pass http://unix:/run/arena76-operator/api.sock:;
+        proxy_set_header X-Arena-Operator $remote_user;
+        proxy_set_header Authorization "";
+        proxy_set_header Host localhost;
+        proxy_read_timeout 20s;
+    }
+    location = /monitoring {
+        auth_basic_user_file /etc/nginx/arena76-admin.htpasswd;
+        try_files /operator-monitoring.html =404;
+        add_header Cache-Control "no-store" always;
+        add_header X-Frame-Options DENY always;
+        add_header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'" always;
+    }
+    location = /api/status {
+        auth_basic_user_file /etc/nginx/arena76-admin.htpasswd;
+        limit_except GET { deny all; }
+        proxy_pass http://127.0.0.1:8088;
+        proxy_set_header Authorization "";
+        proxy_set_header Host 127.0.0.1:8088;
+    }
+    location ~ ^/(style\.css|theme\.js|local\.js|favicon\.svg|curling-two-sheets\.webp|padel-green-court\.webp|sand-waves-v2\.webp)$ {
+        limit_except GET { deny all; }
+        proxy_pass http://127.0.0.1:8088;
+        proxy_set_header Authorization "";
+        proxy_set_header Host 127.0.0.1:8088;
+    }
+    location ~ ^/(volleyball[1-6]|curling[12])(-h264)?/ {
+        limit_req zone=arena_operator_media burst=100 nodelay;
+        auth_basic_user_file /etc/nginx/arena76-admin.htpasswd;
+        if ($http_sec_fetch_site = cross-site) { return 403; }
+        limit_except GET { deny all; }
+        proxy_pass http://127.0.0.1:8888;
+        proxy_http_version 1.1;
+        proxy_set_header Authorization "";
+        proxy_buffering off;
+        proxy_read_timeout 60s;
+        add_header X-Frame-Options SAMEORIGIN always;
     }
     location / { return 404; }
 }

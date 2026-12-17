@@ -71,7 +71,7 @@ class OperatorTests(unittest.TestCase):
                             {"op":"stop","slots":[slot]}):
                     with self.assertRaises(ob.admin.Rejected):
                         ob.dispatch({**req,"role":role})
-            for role in ("operator","admin",None,[]):
+            for role in ("operator","unknown",None,[]):
                 with self.assertRaises(ob.admin.Rejected):
                     ob.dispatch({"op":"list","role":role})
             states.assert_not_called()
@@ -117,3 +117,72 @@ class OperatorTests(unittest.TestCase):
             finally:
                 httpd.shutdown()
                 thread.join(timeout=3)
+
+    def test_admin_remote_permissions(self):
+        request={"op":"remote_action","target":"relay","action":"stop","slots":[1,8]}
+        with patch.object(ob.admin,"run") as run:
+            for role in ("volleyball","curling"):
+                with self.assertRaises(ob.admin.Rejected):
+                    ob.dispatch({**request,"role":role})
+            run.assert_not_called()
+            ob.dispatch({**request,"role":"admin"})
+            run.assert_called_once_with("--no-block","stop","arena-volleyball-vps@1.service","arena-curling-vps@2.service")
+            run.reset_mock()
+            with self.assertRaises(ob.admin.Rejected):
+                ob.dispatch({**request,"role":"admin","target":"encoder"})
+            with self.assertRaises(ob.admin.Rejected):
+                ob.dispatch({**request,"role":"admin","action":"disable"})
+            run.assert_not_called()
+
+    def test_admin_lists_all(self):
+        with patch.object(ob,"configs",return_value={}),patch.object(ob,"states",return_value={}),patch.object(ob,"rates",return_value={}):
+            result=ob.dispatch({"op":"list","role":"admin"})
+            self.assertEqual([i["camera"] for i in result["items"]],list(range(1,9)))
+
+    def test_http_remote_permissions(self):
+        import http.client
+        import json
+        import threading
+        from http.server import ThreadingHTTPServer
+        with ThreadingHTTPServer(("127.0.0.1",0),ow.Handler) as httpd:
+            thread=threading.Thread(target=httpd.serve_forever,daemon=True)
+            thread.start()
+            def request(role,method,payload=None):
+                conn=http.client.HTTPConnection("127.0.0.1",httpd.server_port,timeout=3)
+                try:
+                    headers={"X-Arena-Operator":role,"Origin":"https://192.168.1.205:8443",
+                             "X-Arena-Action":"1","Content-Type":"application/json"}
+                    conn.request(method,"/api/remote",None if payload is None else json.dumps(payload),headers)
+                    r=conn.getresponse()
+                    r.read()
+                    return r.status
+                finally:
+                    conn.close()
+            p={"op":"remote_action","target":"relay","action":"stop","slots":[8]}
+            try:
+                with patch.object(ow,"broker",return_value={"ok":True}) as broker:
+                    for role in ("volleyball","curling"):
+                        self.assertEqual(request(role,"GET"),403)
+                        self.assertEqual(request(role,"POST",p),403)
+                    self.assertEqual(request("admin","POST",{**p,"target":"encoder"}),400)
+                    broker.assert_not_called()
+                    self.assertEqual(request("admin","GET"),200)
+                    broker.assert_called_once_with({"op":"remote_list","role":"admin"})
+                    broker.reset_mock()
+                    self.assertEqual(request("admin","POST",p),202)
+                    broker.assert_called_once_with({**p,"role":"admin"})
+            finally:
+                httpd.shutdown()
+                thread.join(timeout=3)
+
+    def test_local_readiness_is_filtered(self):
+        import json
+        from unittest.mock import MagicMock
+        response=MagicMock()
+        response.__enter__.return_value.read.return_value=json.dumps({"items":[
+            {"name":"volleyball1-h264","ready":True,"source":"secret"},
+            {"name":"curling1-h264","ready":False,"source":"secret"}]}).encode()
+        with patch.object(ow,"build_opener") as opener:
+            opener.return_value.open.return_value=response
+            result=ow.add_local_readiness({"ok":True,"items":[{"camera":1},{"camera":7}]})
+        self.assertEqual(result["items"],[{"camera":1,"local_ready":True},{"camera":7,"local_ready":False}])

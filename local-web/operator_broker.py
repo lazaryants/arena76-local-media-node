@@ -18,7 +18,7 @@ from destinations import validate, read_config
 ROOT = Path("/etc/arena76/operator-streams")
 NAMES = {**{i: f"Volleyball {i}" for i in range(1,7)},
          **{i+6: f"Curling {i}" for i in range(1,3)}}
-ROLES = {"volleyball": frozenset(range(1,7)), "curling": frozenset((7,8))}
+ROLES = {"volleyball": frozenset(range(1,7)), "curling": frozenset((7,8)), "admin": frozenset(range(1,9))}
 
 
 def unit(slot):
@@ -106,6 +106,46 @@ def rates():
         return {}
 
 
+def remote_unit(target, slot):
+    unit(slot)
+    if target == "jpeg":
+        return f"arena-preview-vps@{slot}.service"
+    if target == "relay":
+        return f"arena-volleyball-vps@{slot}.service" if slot <= 6 else f"arena-curling-vps@{slot-6}.service"
+    raise admin.Rejected("Invalid remote target")
+
+
+def remote_list():
+    units = [remote_unit(target,i) for i in NAMES for target in ("relay","jpeg")]
+    output = admin.run("--no-pager","show","-p","Id,ActiveState,SubState,UnitFileState,NRestarts",*units)
+    info = {}
+    for block in output.split("\n\n"):
+        fields = dict(line.split("=",1) for line in block.splitlines() if "=" in line)
+        if fields.get("Id"):
+            info[fields["Id"]] = fields
+    def status(target,i):
+        row=info.get(remote_unit(target,i),{})
+        return {"state":row.get("ActiveState","unknown"),"substate":row.get("SubState","unknown"),
+                "enabled":row.get("UnitFileState","unknown"),
+                "restarts":int(row["NRestarts"]) if row.get("NRestarts","").isdigit() else None}
+    return {"ok":True,"items":[{"camera":i,"name":NAMES[i],"relay":status("relay",i),
+                                "jpeg":status("jpeg",i)} for i in NAMES]}
+
+
+def remote_action(req):
+    if set(req)!={"op","target","slots","action"}:
+        raise admin.Rejected("Invalid remote request")
+    slots=selected_slots(req["slots"])
+    target,action=req["target"],req["action"]
+    if target not in ("relay","jpeg") or action not in ("start","stop","enable","disable"):
+        raise admin.Rejected("Invalid remote operation")
+    if action in ("enable","disable") and len(slots)!=1:
+        raise admin.Rejected("Autostart is individual")
+    opts=["--no-block"] if action in ("start","stop") else []
+    admin.run(*opts,action,*[remote_unit(target,i) for i in slots])
+    return {"ok":True}
+
+
 def dispatch(req):
     if not isinstance(req,dict):
         raise admin.Rejected("Invalid request")
@@ -115,6 +155,14 @@ def dispatch(req):
     allowed=ROLES[role]
     req={k:v for k,v in req.items() if k!="role"}
     op=req.get("op")
+    if op in ("remote_list","remote_action"):
+        if role!="admin":
+            raise admin.Rejected("Administrator required")
+        if op=="remote_list" and set(req)=={"op"}:
+            return remote_list()
+        if op=="remote_action":
+            return remote_action(req)
+        raise admin.Rejected("Invalid remote request")
     if op=="list" and set(req)=={"op"}:
         current=configs()
         status=states(sorted(allowed))

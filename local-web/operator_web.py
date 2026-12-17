@@ -6,11 +6,12 @@ import re
 import socketserver
 import subprocess
 from http.server import BaseHTTPRequestHandler
+from urllib.request import build_opener, ProxyHandler
 
 SOCKET = "/run/arena76-operator/api.sock"
 ORIGINS = {"https://studio.arena76.top:8443", "https://192.168.1.205:8443"}
 BROKER = "/usr/local/lib/arena76-destination/operator_broker.py"
-ROLES = {"volleyball": frozenset(range(1,7)), "curling": frozenset((7,8))}
+ROLES = {"volleyball": frozenset(range(1,7)), "curling": frozenset((7,8)), "admin": frozenset(range(1,9))}
 
 
 def broker(payload):
@@ -24,6 +25,25 @@ def broker(payload):
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
     return {"ok": False, "error": "Control unavailable; check status before retrying"}
+
+
+def add_local_readiness(result):
+    # Read-only loopback MediaMTX API; never return source URLs or unrelated fields.
+    if not result.get("ok"):
+        return result
+    paths = None
+    try:
+        opener=build_opener(ProxyHandler({}))
+        with opener.open("http://127.0.0.1:9997/v3/paths/list?itemsPerPage=100", timeout=2) as response:
+            data=json.loads(response.read(1024*1024))
+        paths={p["name"]:p.get("ready") is True for p in data["items"] if isinstance(p,dict) and "name" in p}
+    except (OSError,ValueError,KeyError,TypeError):
+        pass
+    for item in result["items"]:
+        i=item["camera"]
+        path=(f"volleyball{i}" if i<=6 else f"curling{i-6}")+"-h264"
+        item["local_ready"]=None if paths is None else paths.get(path,False)
+    return result
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -56,9 +76,14 @@ class Handler(BaseHTTPRequestHandler):
         user = self.user()
         if not user:
             return self.response(403, {"ok":False})
+        if self.path == "/api/remote":
+            if user!="admin":
+                return self.response(403, {"ok":False})
+            result=broker({"op":"remote_list","role":user})
+            return self.response(200 if result["ok"] else 503,result)
         if self.path != "/api/operator":
             return self.response(404, {"ok":False})
-        result = broker({"op":"list","role":user})
+        result = add_local_readiness(broker({"op":"list","role":user}))
         return self.response(200 if result["ok"] else 503, result)
 
     def do_POST(self):
@@ -67,8 +92,10 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get_all("X-Arena-Action") != ["1"]
                 or self.headers.get("Sec-Fetch-Site") == "cross-site"):
             return self.response(403, {"ok":False})
-        if self.path != "/api/operator":
+        if self.path not in ("/api/operator","/api/remote"):
             return self.response(404, {"ok":False})
+        if self.path=="/api/remote" and user!="admin":
+            return self.response(403, {"ok":False})
         try:
             lengths = self.headers.get_all("Content-Length") or []
             if (len(lengths)!=1 or not lengths[0].isascii() or not lengths[0].isdecimal()
@@ -79,7 +106,16 @@ class Handler(BaseHTTPRequestHandler):
             req = json.loads(self.rfile.read(int(lengths[0])))
             if not isinstance(req,dict):
                 raise ValueError
-            if req.get("op")=="save":
+            if self.path=="/api/remote":
+                if (set(req)!={"op","target","slots","action"} or req["op"]!="remote_action"
+                        or req["target"] not in ("relay","jpeg")
+                        or req["action"] not in ("start","stop","enable","disable")
+                        or not isinstance(req["slots"],list) or not 1<=len(req["slots"])<=8
+                        or any(type(i) is not int or not 1<=i<=8 for i in req["slots"])
+                        or len(set(req["slots"]))!=len(req["slots"])
+                        or (req["action"] in ("enable","disable") and len(req["slots"])!=1)):
+                    raise ValueError
+            elif req.get("op")=="save":
                 if (set(req)!={"op","slot","url"} or type(req["slot"]) is not int
                         or not 1<=req["slot"]<=8 or not isinstance(req["url"],str)
                         or not 1<=len(req["url"])<=2048):
@@ -96,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.response(403, {"ok":False,"error":"Camera not permitted"})
         # Role comes only from nginx's authenticated identity, never from JSON.
         result = broker({**req,"role":user})
-        print(f"Operator {user}: {req['op']} slots={slots} accepted={result['ok']}", flush=True)
+        print(f"Operator {user}: {req['op']} {req.get('target','')} {req.get('action','')} slots={slots} accepted={result['ok']}", flush=True)
         return self.response(202 if result["ok"] else 409,result)
 
 

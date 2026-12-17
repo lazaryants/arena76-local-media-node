@@ -2,13 +2,13 @@
 const $=id=>document.getElementById(id);
 const chosen=new Set();
 const nodes=new Map();
-let rows=[], available=false, busy=false, polling=false, epoch=0;
+let rows=[], available=false, busy=false, polling=false, epoch=0, role="", remoteBusy=false, remotePolling=false, remoteEpoch=0;
 const names=["Волейбол 1","Волейбол 2","Волейбол 3","Волейбол 4","Волейбол 5","Волейбол 6","Керлинг 1","Керлинг 2"];
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function message(text,error=false){$("message").textContent=text;$("message").classList.toggle("error",error)}
 function controls(){
     $("selected").textContent=chosen.size;
-    const disabled=busy||!available;
+    const disabled=busy||remoteBusy||!available;
     $("start").disabled=disabled||!chosen.size||rows.some(i=>chosen.has(i.slot)&&!i.configured);
     $("stop").disabled=disabled||!chosen.size;
     $("selectAll").disabled=disabled||!rows.some(i=>i.configured);
@@ -21,6 +21,8 @@ function controls(){
         node.edit.disabled=disabled||!i?.editable;
         node.save.disabled=disabled||!i?.editable;
         node.url.disabled=disabled||!i?.editable;
+        node.start.disabled=disabled||!i?.configured||!["inactive","failed"].includes(i?.state);
+        node.stop.disabled=disabled||!["active","activating","reloading"].includes(i?.state);
     }
 }
 function create(item){
@@ -48,9 +50,15 @@ function create(item){
             form.hidden=true;
         }
     });
-    detail.append(status,rate,camera,configured,edit,form);card.append(label,image,detail);
+    const individual=el("div",undefined,"individual url-actions");
+    const start=el("button","▶ Start","primary"),stop=el("button","■ Stop","stop");
+    start.type=stop.type="button";
+    start.onclick=()=>action("start",[item.slot]);
+    stop.onclick=()=>action("stop",[item.slot]);
+    individual.append(start,stop);
+    detail.append(status,rate,camera,configured,edit,form,individual);card.append(label,image,detail);
     check.addEventListener("change",()=>{if(check.checked)chosen.add(item.slot);else chosen.delete(item.slot);controls()});
-    $("cards").append(card);return {card,check,title,image,status,rate,camera,configured,edit,save,url,form,lastImage:0};
+    $("cards").append(card);return {card,check,title,image,status,rate,camera,configured,edit,save,url,form,start,stop,lastImage:0};
 }
 function render(items){
     rows=items;
@@ -65,7 +73,7 @@ function render(items){
         n.configured.textContent=i.configured?"Ссылка сохранена":"Ссылка не задана";
         n.configured.className=i.configured?"configured":"unconfigured";
         n.edit.textContent=i.configured?"Заменить ссылку":"Вставить ссылку";
-        n.camera.textContent=names[i.camera-1]||"Камера";
+        n.camera.textContent=i.local_ready===true?"Локальный H.264: готов":i.local_ready===false?"Локальный H.264: не готов":"Локальный H.264: неизвестно";
         const active=i.state==="active"&&i.substate==="running";
         if(active)running++;
         const speed=Number.isFinite(i.bitrate)?i.bitrate:null;
@@ -86,22 +94,28 @@ async function refresh(){
         const d=await r.json();
         if(seen!==epoch)return;
         if(!r.ok||!d.ok||!Array.isArray(d.items))throw Error();
-        $("pageTitle").textContent=d.role==="volleyball"?"Трансляции — Волейбол":d.role==="curling"?"Трансляции — Керлинг":"Трансляции";
+        role=d.role;
+        $("accountName").textContent=role;
+        $("remoteNav").hidden=role!=="admin";
+        $("monitorNav").href=role==="admin"?"/monitoring":"#monitoring";
+        $("pageTitle").textContent=role==="volleyball"?"Трансляции — Волейбол":role==="curling"?"Трансляции — Керлинг":"Трансляции — Все площадки";
+        updateView();
         available=true;render(d.items);
         if(!rows.length)message("Нет доступных камер.");
         else if($("message").textContent==="Загрузка…"||$("message").textContent==="Связь потеряна. Управление отключено.")message("Готово к управлению.");
     }catch(_){if(seen===epoch){available=false;controls();message("Связь потеряна. Управление отключено.",true)}}
     finally{polling=false}
 }
-async function action(op){
-    if(!available||busy||!chosen.size)return;
-    const slots=[...chosen].sort((a,b)=>a-b);
-    const list=rows.filter(i=>chosen.has(i.slot)).map(i=>names[i.camera-1]||i.name).join(", ");
+async function action(op,selection=null){
+    if(!available||busy||remoteBusy)return;
+    const slots=selection||[...chosen].sort((a,b)=>a-b);
+    if(!slots.length)return;
+    const list=rows.filter(i=>slots.includes(i.slot)).map(i=>names[i.camera-1]||i.name).join(", ");
     if(!confirm((op==="start"?"Запустить":"Остановить")+" трансляции: "+list+"?"))return;
     await submit({op,slots},"Команда отправляется…");
 }
 async function submit(payload,text){
-    if(!available||busy)return false;
+    if(!available||busy||remoteBusy)return false;
     busy=true;epoch++;controls();message(text);
     try{
         const r=await fetch("/api/operator",{method:"POST",headers:{"Content-Type":"application/json","X-Arena-Action":"1"},body:JSON.stringify(payload),cache:"no-store",signal:AbortSignal.timeout(16000)});
@@ -119,4 +133,70 @@ async function submit(payload,text){
 $("selectAll").onclick=()=>{for(const i of rows)if(i.configured)chosen.add(i.slot);controls()};
 $("clear").onclick=()=>{chosen.clear();controls()};
 $("start").onclick=()=>action("start");$("stop").onclick=()=>action("stop");
-refresh();setInterval(refresh,4000);
+
+function updateView(){
+    const view=location.hash==="#remote"&&role==="admin"?"remote":location.hash==="#monitoring"&&role!=="admin"?"monitoring":"broadcast";
+    $("broadcastSection").hidden=view==="remote";
+    $("remoteSection").hidden=view!=="remote";
+    document.body.classList.toggle("monitor-only",view==="monitoring");
+    const sport=role==="volleyball"?"Волейбол":role==="curling"?"Керлинг":"Все площадки";
+    $("pageTitle").textContent=(view==="monitoring"?"Мониторинг — ":"Трансляции — ")+sport;
+    $("monitorNav").classList.toggle("active",view==="monitoring");
+    $("broadcastNav").classList.toggle("active",view==="broadcast");
+    $("remoteNav").classList.toggle("active",view==="remote");
+}
+function remoteButton(text,fn,disabled=false,cls=""){
+    const b=el("button",text,cls);b.type="button";b.disabled=disabled||remoteBusy||busy;b.onclick=fn;return b;
+}
+function remoteRender(items){
+    const groups=$("remoteGroups"),cards=$("remoteCards");
+    groups.replaceChildren();cards.replaceChildren();
+    const all=items.map(i=>i.camera);
+    for(const [target,label] of [["relay","Видео"],["jpeg","JPEG"]]){
+        groups.append(el("strong",label),
+            remoteButton("Start all",()=>remoteAction(target,"start",all),false,"primary"),
+            remoteButton("Stop all",()=>remoteAction(target,"stop",all),false,"stop"));
+    }
+    for(const i of items){
+        const card=el("article",undefined,"camera"),detail=el("div",undefined,"detail");
+        detail.append(el("strong",names[i.camera-1]));
+        for(const [target,label] of [["relay","Видео RTMP"],["jpeg","JPEG"]]){
+            const info=i[target],line=el("div",undefined,"remote-line"),actions=el("div",undefined,"url-actions");
+            const running=info.state==="active"&&info.substate==="running";
+            line.append(el("strong",label+": "+(running?"Running":info.state==="inactive"?"Stopped":info.state),running?"live":"warn"),
+                el("small","Restarts: "+(info.restarts??"—")+" · Autostart: "+info.enabled));
+            actions.append(remoteButton("Start",()=>remoteAction(target,"start",[i.camera]),!["inactive","failed"].includes(info.state),"primary"),
+                remoteButton("Stop",()=>remoteAction(target,"stop",[i.camera]),!["active","activating","reloading"].includes(info.state),"stop"),
+                remoteButton(info.enabled==="enabled"?"Auto OFF":"Auto ON",()=>remoteAction(target,info.enabled==="enabled"?"disable":"enable",[i.camera]),!["enabled","disabled"].includes(info.enabled)));
+            line.append(actions);detail.append(line);
+        }
+        card.append(detail);cards.append(card);
+    }
+}
+async function remoteRefresh(){
+    if(role!=="admin"||$("remoteSection").hidden||remoteBusy||remotePolling||busy)return;
+    remotePolling=true;const seen=remoteEpoch;
+    try{
+        const r=await fetch("/api/remote",{cache:"no-store",signal:AbortSignal.timeout(15000)});
+        const d=await r.json();if(seen!==remoteEpoch)return;
+        if(!r.ok||!d.ok)throw Error();
+        remoteRender(d.items);
+        if($("remoteMessage").textContent==="Состояние VPS недоступно.")$("remoteMessage").textContent="Состояние служб обновлено.";
+    }catch(_){if(seen===remoteEpoch){$("remoteGroups").replaceChildren();$("remoteCards").replaceChildren();$("remoteMessage").textContent="Состояние VPS недоступно.";}}
+    finally{remotePolling=false}
+}
+async function remoteAction(target,action,slots){
+    if(role!=="admin"||remoteBusy||busy)return;
+    if(!confirm(action.toUpperCase()+" "+target+" — "+slots.map(i=>names[i-1]).join(", ")+"?"))return;
+    remoteBusy=true;remoteEpoch++;controls();
+    for(const b of $("remoteSection").querySelectorAll("button"))b.disabled=true;
+    $("remoteMessage").textContent="Команда отправляется…";
+    try{
+        const r=await fetch("/api/remote",{method:"POST",headers:{"Content-Type":"application/json","X-Arena-Action":"1"},body:JSON.stringify({op:"remote_action",target,action,slots}),cache:"no-store",signal:AbortSignal.timeout(16000)});
+        const d=await r.json();if(!r.ok||!d.ok)throw Error();
+        $("remoteMessage").textContent="Команда принята. Проверьте состояние служб.";
+    }catch(_){$("remoteMessage").textContent="Результат не подтверждён. Проверьте состояние перед повтором."}
+    finally{remoteBusy=false;controls();remoteRefresh()}
+}
+window.addEventListener("hashchange",()=>{updateView();remoteRefresh()});
+refresh();setInterval(refresh,4000);setInterval(remoteRefresh,4000);
