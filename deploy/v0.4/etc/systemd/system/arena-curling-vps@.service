@@ -1,0 +1,21 @@
+[Unit]
+Description=Arena76 curling camera %i VPS relay
+Wants=network-online.target
+After=network-online.target mediamtx.service arena-curling@%i.service
+
+[Service]
+Type=simple
+User=arena-stream
+Group=arena-stream
+SupplementaryGroups=arena76-stream
+Environment=HOME=/var/lib/arena-stream
+Environment=XDG_CACHE_HOME=/var/cache/arena-stream
+Environment=XDG_CONFIG_HOME=/var/lib/arena-stream/config
+ExecStart=/usr/local/sbin/arena-curling-vps-relay %i
+Restart=always
+RestartSec=10s
+TimeoutStopSec=10s
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

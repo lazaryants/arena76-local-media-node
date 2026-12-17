@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+import os
+import runpy
+import sys
+import time
+
+from pathlib import Path
+
+original = runpy.run_path(
+    "/usr/local/sbin/arena-curling-worker"
+)
+
+Gst = original["Gst"]
+load_env = original["load_env"]
+sanitize = original["sanitize"]
+cameras = original["CAMERAS"]
+
+if len(sys.argv) not in (2, 3):
+    sys.exit("Usage: relay CAMERA [--check]")
+
+camera = cameras[sys.argv[1]]
+
+source_url = (
+    "rtsp://127.0.0.1:8554/"
+    + camera["source_path"] + "-h264"
+)
+
+targets = load_env(
+    Path("/etc/arena76/rtmp-targets.env")
+)
+
+target_url = targets[camera["target_key"]]
+secrets = (source_url, target_url)
+
+Gst.init(None)
+
+pipeline = Gst.parse_launch("""
+    rtspsrc
+        name=src
+        protocols=tcp
+        latency=500
+        tcp-timeout=10000000
+
+    flvmux name=mux streamable=true
+    ! rtmpsink name=output
+
+    src.
+    ! application/x-rtp,media=video,encoding-name=H264
+    ! queue
+    ! rtph264depay
+    ! h264parse config-interval=-1
+    ! queue
+    ! mux.
+
+    src.
+    ! application/x-rtp,media=audio,encoding-name=MPEG4-GENERIC
+    ! queue
+    ! rtpmp4gdepay
+    ! aacparse
+    ! queue
+    ! mux.
+""")
+
+pipeline.get_by_name("src").set_property(
+    "location", source_url
+)
+
+pipeline.get_by_name("output").set_property(
+    "location", target_url
+)
+
+if "--check" in sys.argv:
+    print("Relay pipeline validated", flush=True)
+    sys.exit(0)
+
+started = time.monotonic()
+last_buffer = [None]
+
+def progress(pad, info):
+    last_buffer[0] = time.monotonic()
+    return Gst.PadProbeReturn.OK
+
+pipeline.get_by_name("mux").get_static_pad(
+    "src"
+).add_probe(Gst.PadProbeType.BUFFER, progress)
+
+def fail(message):
+    print(
+        sanitize(message, secrets),
+        file=sys.stderr,
+        flush=True,
+    )
+    os._exit(1)
+
+bus = pipeline.get_bus()
+
+print(
+    f"Starting VPS relay for {camera['source_path']}",
+    flush=True,
+)
+
+if pipeline.set_state(
+    Gst.State.PLAYING
+) == Gst.StateChangeReturn.FAILURE:
+    fail("Unable to start relay")
+
+while True:
+    msg = bus.timed_pop_filtered(
+        Gst.SECOND,
+        Gst.MessageType.ERROR | Gst.MessageType.EOS,
+    )
+
+    if msg is not None:
+        if msg.type == Gst.MessageType.ERROR:
+            error, debug = msg.parse_error()
+            fail(f"Relay error: {error.message} {debug or ''}")
+
+        fail("Relay reached EOS")
+
+    now = time.monotonic()
+
+    if last_buffer[0] is None:
+        if now - started > 45:
+            fail("Relay startup watchdog timeout")
+    elif now - last_buffer[0] > 30:
+        fail("Relay progress watchdog timeout")
