@@ -6,6 +6,7 @@ let busy = false;
 let previous = null;
 let sample = null;
 const playback = new Map();
+const codecs = new Map();
 const unknown = '—';
 function rate(current, old, seconds) {
     return Number.isFinite(current) && Number.isFinite(old) && current >= old && seconds > 0 && seconds <= 30
@@ -36,7 +37,7 @@ function cardFor(camera) {
     if (!cards.size) grid.replaceChildren();
     const card = document.createElement("article");
     card.className = "stream-card";
-    card.innerHTML = '<div class="stream-card-header"><div class="stream-title"><span class="stream-emoji"></span><span class="stream-name"></span></div><span class="status stale">Unknown</span></div><div class="video-container"><img alt="" style="width:100%;height:100%;object-fit:contain"><span class="preview-message" style="position:absolute;inset:0;display:grid;place-items:center;color:#fff;text-align:center;padding:12px">Preview unavailable</span></div><div class="stream-details"><div class="detail-panel"><div class="panel-title">Local input</div><div class="tech-row"><span class="tech-label">MediaMTX path</span><span class="tech-value path"></span></div><div class="tech-row"><span class="tech-label">Source</span><span class="tech-value source"></span></div></div><div class="detail-panel"><div class="panel-title">Encoder / preview</div><div class="tech-row"><span class="tech-label">Worker</span><span class="tech-value worker"></span></div><div class="tech-row"><span class="tech-label">JPEG age</span><span class="tech-value age"></span></div><div class="tech-row"><span class="tech-label">VPS delivery</span><span class="tech-value">Not measured</span></div></div></div>';
+    card.innerHTML = '<div class="stream-card-header"><div class="stream-title"><span class="stream-emoji"></span><span class="stream-name"></span></div><span class="status stale">Unknown</span></div><div class="video-container"><img alt="" style="width:100%;height:100%;object-fit:contain"><span class="preview-message" style="position:absolute;inset:0;display:grid;place-items:center;color:#fff;text-align:center;padding:12px">Preview unavailable</span></div><div class="stream-details"><div class="detail-panel"><div class="panel-title">Local input</div><div class="tech-row"><span class="tech-label">MediaMTX path</span><span class="tech-value path"></span></div><div class="tech-row"><span class="tech-label">Source</span><span class="tech-value source"></span></div></div><div class="detail-panel"><div class="panel-title">Encoder / preview</div><div class="tech-row"><span class="tech-label">Worker</span><span class="tech-value worker"></span></div><div class="tech-row"><span class="tech-label">JPEG age</span><span class="tech-value age"></span></div><div class="tech-row"><span class="tech-label">VPS delivery</span><span class="tech-value">Not verified</span></div></div></div>';
     const inputPanel = card.querySelector(".detail-panel");
     const workerPanel = card.querySelectorAll(".detail-panel")[1];
     function detail(panel, label, cls) {
@@ -54,7 +55,12 @@ function cardFor(camera) {
     detail(inputPanel, "Codecs", "codecs");
     detail(inputPanel, "Resolution", "resolution");
     detail(inputPanel, "Input rate", "input-rate");
-    detail(workerPanel, "Restarts", "restarts");
+    detail(inputPanel, "Local H.264", "h264-ready");
+    detail(inputPanel, "H.264 rate (local)", "h264-rate");
+    detail(workerPanel, "Encoder restarts / uptime", "restarts");
+    detail(workerPanel, "NVENC FPS / latency", "nvenc");
+    detail(workerPanel, "VPS Relay process", "relay");
+    detail(workerPanel, "JPEG Upload process", "uploader");
     const container = card.querySelector(".video-container");
     const toolbar = document.createElement("div");
     toolbar.className = "local-playback-controls";
@@ -68,7 +74,22 @@ function cardFor(camera) {
     retry.hidden = true;
     const note = document.createElement("span");
     note.textContent = "JPEG preview";
-    toolbar.append(mode, retry, note);
+    const codecGroup = document.createElement("div");
+    codecGroup.className = "local-codec-group";
+    codecGroup.setAttribute("role", "group");
+    codecGroup.setAttribute("aria-label", "Live video codec");
+    let selectedCodec = "H264";
+    const codecButtons = new Map();
+    for (const value of ["H264", "H265"]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = value === "H264" ? "H.264" : "H.265";
+        button.setAttribute("aria-pressed", String(value === selectedCodec));
+        button.addEventListener("click", () => setCodec(value));
+        codecButtons.set(value, button);
+        codecGroup.append(button);
+    }
+    toolbar.append(mode, retry, codecGroup, note);
     container.after(toolbar);
     let frame = null;
     let retryTimer = null;
@@ -83,7 +104,7 @@ function cardFor(camera) {
         stopLive();
         const player = document.createElement("iframe");
         player.className = "local-hls-player";
-        player.title = camera.name + " live HLS";
+        player.title = camera.name + " live HLS " + selectedCodec;
         player.allow = "autoplay; fullscreen; picture-in-picture";
         player.allowFullscreen = true;
         player.setAttribute("scrolling", "no");
@@ -97,11 +118,12 @@ function cardFor(camera) {
                     note.textContent = "Player unavailable — retrying";
                     retryTimer = setTimeout(() => { if (frame === player) startLive(); }, 5000);
                 } else {
-                    note.textContent = "HLS · use player controls for sound";
+                    note.textContent = selectedCodec + " HLS · use player controls for sound";
                 }
-            } catch (_) { note.textContent = "HLS · use player controls for sound"; }
+            } catch (_) { note.textContent = selectedCodec + " HLS · use player controls for sound"; }
         });
-        player.src = "/" + path + "/?controls=true&muted=true&autoplay=true&playsInline=true";
+        const livePath = path + (selectedCodec === "H264" ? "-h264" : "");
+        player.src = "/" + livePath + "/?controls=true&muted=true&autoplay=true&playsInline=true";
         note.textContent = "Opening HLS…";
         container.append(player);
     }
@@ -122,7 +144,16 @@ function cardFor(camera) {
             refresh();
         }
     }
+    function setCodec(value) {
+        if (!codecButtons.has(value) || value === selectedCodec) return;
+        selectedCodec = value;
+        for (const [key, button] of codecButtons) {
+            button.setAttribute("aria-pressed", String(key === value));
+        }
+        if (card.classList.contains("local-live")) startLive();
+    }
     playback.set(camera.id, setLive);
+    codecs.set(camera.id, setCodec);
     mode.addEventListener("click", () => setLive(!card.classList.contains("local-live")));
     retry.addEventListener("click", () => {
         if (card.classList.contains("local-live")) startLive();
@@ -135,6 +166,34 @@ function cardFor(camera) {
     return card;
 }
 
+function duration(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return unknown;
+    const whole = Math.floor(seconds);
+    const days = Math.floor(whole / 86400);
+    const hours = Math.floor(whole / 3600) % 24;
+    const minutes = Math.floor(whole / 60) % 60;
+    return (days ? days + "d " : "") + hours + "h " + minutes + "m " + whole % 60 + "s";
+}
+
+function healthText(card, selector, text, state) {
+    const element = card.querySelector(selector);
+    element.textContent = text;
+    element.classList.remove("good", "warning", "error");
+    if (state) element.classList.add(state);
+}
+
+function processText(info) {
+    if (!info || info.state === "unknown") return "Unknown";
+    return info.state + (info.substate && info.substate !== "unknown" ? " / " + info.substate : "")
+        + " · R " + (info.restarts ?? unknown);
+}
+
+function processColor(info) {
+    if (info?.state === "active" && info?.substate === "running") return "good";
+    if (info?.state === "failed") return "error";
+    return "warning";
+}
+
 function refreshCamera(camera) {
     const card = cardFor(camera);
     const status = card.querySelector(".status");
@@ -144,15 +203,26 @@ function refreshCamera(camera) {
     status.className = "status " + (healthy ? "online" : offline ? "offline" : "stale");
     status.textContent = healthy ? "Source ready" : offline ? "Source offline" : "Unknown";
     card.querySelector(".source").textContent = camera.source_ready === null ? "Unknown" : camera.source_ready ? "Ready" : "Not ready";
-    card.querySelector(".worker").textContent = camera.worker + (camera.worker_substate ? " / " + camera.worker_substate : "");
-    card.querySelector(".restarts").textContent = camera.restarts ?? unknown;
+    healthText(card, ".worker", camera.worker + (camera.worker_substate ? " / " + camera.worker_substate : ""), processColor(camera.encoder));
+    card.querySelector(".restarts").textContent = (camera.restarts ?? unknown) + " · " + duration(camera.encoder?.uptime);
+    healthText(card, ".relay", processText(camera.relay), processColor(camera.relay));
+    healthText(card, ".uploader", processText(camera.uploader), processColor(camera.uploader));
+    const h264 = camera.h264 || {};
+    healthText(card, ".h264-ready", h264.ready === true ? "Ready" : h264.ready === false ? "Not ready" : "Unknown", h264.ready === true ? "good" : "warning");
+    const nvenc = camera.nvenc;
+    card.querySelector(".nvenc").textContent = Number.isFinite(nvenc?.fps)
+        ? nvenc.fps + " FPS / " + (Number.isFinite(nvenc.latency_ms) && nvenc.fps > 0 ? nvenc.latency_ms.toFixed(2) + " ms" : unknown)
+        : unknown;
     card.querySelector(".codecs").textContent = camera.tracks?.join(" + ") || unknown;
     card.querySelector(".resolution").textContent = camera.resolution?.join(" × ") || unknown;
     const old = previous?.cameras?.find(c => c.id === camera.id);
     const seconds = sample?.sample_time - previous?.sample_time;
     card.querySelector(".input-rate").textContent = camera.source_ready && old?.source_ready && camera.ready_time === old.ready_time
         ? rate(camera.inbound_bytes, old.inbound_bytes, seconds) : unknown;
-    card.querySelector(".age").textContent = camera.preview_age === null ? "Unavailable" : camera.preview_age + " s";
+    const oldH264 = old?.h264;
+    card.querySelector(".h264-rate").textContent = h264.ready && oldH264?.ready && h264.ready_time === oldH264.ready_time
+        ? rate(h264.inbound_bytes, oldH264.inbound_bytes, seconds) : unknown;
+    healthText(card, ".age", camera.preview_age === null ? "Unavailable" : camera.preview_age + " s", fresh ? "good" : "warning");
     if (card.classList.contains("local-live")) return;
     const img = card.querySelector("img");
     const message = card.querySelector(".preview-message");
@@ -173,7 +243,7 @@ async function refresh() {
     if (busy) return;
     busy = true;
     try {
-        const response = await fetch("/api/status", {cache: "no-store", signal: AbortSignal.timeout(8000)});
+        const response = await fetch("/api/status", {cache: "no-store", signal: AbortSignal.timeout(12000)});
         if (!response.ok) throw Error("Status unavailable");
         const data = await response.json();
         node.textContent = "MediaMTX: " + data.mediamtx + " · API: " + (data.api_available ? "available" : "unavailable") + " · VPS delivery not verified";
@@ -183,6 +253,8 @@ async function refresh() {
         previous = data;
         document.getElementById("allLive").disabled = false;
         document.getElementById("allPreview").disabled = false;
+        document.getElementById("allH264").disabled = false;
+        document.getElementById("allH265").disabled = false;
     } catch (error) {
         node.textContent = "Local status unavailable — last values are not current";
         showHost(null, null, 0);
@@ -192,7 +264,7 @@ async function refresh() {
             const status = card.querySelector(".status");
             status.className = "status stale";
             status.textContent = "Unknown";
-            for (const cls of [".source",".worker",".age",".restarts",".codecs",".resolution",".input-rate"]) card.querySelector(cls).textContent = unknown;
+            for (const cls of [".source",".worker",".age",".restarts",".codecs",".resolution",".input-rate",".h264-ready",".h264-rate",".nvenc",".relay",".uploader"]) healthText(card, cls, unknown, null);
         }
     } finally { busy = false; }
 }
@@ -210,5 +282,7 @@ document.querySelectorAll("[data-columns]").forEach(button => button.addEventLis
 }));
 document.getElementById("allLive").addEventListener("click", () => playback.forEach(setLive => setLive(true)));
 document.getElementById("allPreview").addEventListener("click", () => playback.forEach(setLive => setLive(false)));
+document.getElementById("allH264").addEventListener("click", () => codecs.forEach(setCodec => setCodec("H264")));
+document.getElementById("allH265").addEventListener("click", () => codecs.forEach(setCodec => setCodec("H265")));
 refresh();
 setInterval(refresh, 3000);

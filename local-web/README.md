@@ -1,12 +1,10 @@
-# Arena76 Local — read-only LAN monitor (0.3)
+# Arena76 Local — read-only LAN monitor (0.4)
 
 Eight camera cards, JPEG previews, four existing themes, and on-demand HLS.
 The existing MediaMTX browser player provides playback controls, initially
 muted, fullscreen and its own stream reconnect logic. Returning to Preview
 removes the iframe and resumes JPEG polling. Reconnect reloads a player
-manually; an upstream error page is also retried. HLS depends on the browser's
-support for the source codec (currently H.265 on the existing cameras).
-No additional encoder, npm/CDN dependency or MediaMTX configuration change.
+manually; an upstream error page is also retried. HLS defaults to the local H.264 path; choose H.265 per camera or use the global codec buttons. Codec selection in preview mode does not open video. Switching an active player replaces only that iframe. No additional encoder, npm/CDN dependency or MediaMTX configuration change.
 
 0.3 adds source/worker/preview status separation, worker restart counts,
 reported codecs and dimensions (when available), sampled inbound bitrate,
@@ -16,7 +14,7 @@ All Live / All Preview are convenience actions; HTTP/1.1 connection limits
 may still prevent simultaneous playback of eight cameras. HTTPS is deferred.
 The Arena host was updated to MediaMTX 1.22.1 on 2026-12-17; the original
 H.265 DTS error on volleyball6 and curling2 no longer prevented playback.
-The remote VPS delivery status remains unverified.
+0.4 adds local H.264 readiness and inbound rate, systemd state/restarts for the independent VPS relay and JPEG uploader, encoder uptime, and bounded NVENC session sampling matched by encoder MainPID. Zero FPS is distinct from unavailable data. Local H.264 rate is measured at MediaMTX ingress and is not external delivery. Remote VPS receipt and successful individual JPEG PUTs remain unverified by this interface.
 
 The Python standard-library backend listens only on 127.0.0.1:8088, reads
 existing JPEGs, systemd ActiveState and MediaMTX path readiness, and handles
@@ -38,7 +36,7 @@ node --check static/local.js
 The deploy directory contains the LAN-only nginx virtual host and persistent
 systemd unit. Back up /etc/nginx/sites-available/studio.arena76.top before
 replacing it. Validate with nginx -t before reloading. The HLS locations
-forward only the eight camera path prefixes to the existing port 8888,
+forward only the sixteen allowlisted camera path prefixes (H.265 and -h264) to the existing port 8888,
 preserving original paths and relative playlist URLs. The backend remains
 on port 8088 and is not exposed directly.
 
@@ -61,3 +59,7 @@ python3 local-web/server.py --port 8088
 ```
 Use an SSH local port forward for access to this backend. HLS requires the
 nginx routes described above.
+
+## Updating an existing 0.3 installation
+
+Pull dev/local-web with --ff-only, run the local-web unittest suite, back up the active nginx site, then install only the revised nginx site file. Test nginx -t before reloading. Restart only arena76-local-web.service. No worker or MediaMTX restart. Verify /api/status (version 0.4), one H.264 and one H.265 player, and all service statuses. Encoder session data may be unavailable if nvidia-smi does not return complete rows under the web service account. Do not broaden service privileges solely to show telemetry. All Live may still encounter the HTTP/1.1 browser connection limit; All Preview releases players.

@@ -1107,3 +1107,8 @@ video {
 .local-host-panel strong {font-size:13px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere;}
 .local-global-controls {margin-bottom:12px; border:1px solid var(--border); border-radius:8px;}
 .local-global-controls button:disabled {opacity:.5; cursor:default;}
+
+/* 0.4: codec selection stays available in preview mode. */
+.local-codec-group { display: inline-flex; gap: 3px; align-items: center; flex-wrap: wrap; }
+.local-codec-group button[aria-pressed="true"] { color: var(--primary); background: var(--surface-raised); border-color: var(--border-strong); }
+.local-playback-controls button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }

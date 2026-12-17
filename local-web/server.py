@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -37,11 +38,23 @@ def preview_age(root, camera_id, now):
         return None
 
 
+def relay_unit(path):
+    kind = "volleyball" if path.startswith("volleyball") else "curling"
+    return f"arena-{kind}-vps@{path.removeprefix(kind)}.service"
+
+
+def upload_unit(camera_id):
+    return f"arena-preview-vps@{camera_id}.service"
+
+
 def service_states():
     try:
         result = subprocess.run(
-            ["systemctl", "show", "--property=Id,ActiveState,SubState,NRestarts",
-             "--", "mediamtx.service", *[row[3] for row in CAMERAS]],
+            ["systemctl", "--no-pager", "show",
+             "--property=Id,ActiveState,SubState,NRestarts,MainPID,ActiveEnterTimestampMonotonic,UnitFileState",
+             "--", "mediamtx.service", *[row[3] for row in CAMERAS],
+             *[relay_unit(row[1]) for row in CAMERAS],
+             *[upload_unit(row[0]) for row in CAMERAS]],
             capture_output=True, text=True, timeout=3, check=False,
         )
         records = {}
@@ -50,7 +63,10 @@ def service_states():
             if fields.get("Id"):
                 records[fields["Id"]] = {"state": fields.get("ActiveState", "unknown"),
                                          "substate": fields.get("SubState", "unknown"),
-                                         "restarts": counter(fields.get("NRestarts"))}
+                                         "restarts": counter(fields.get("NRestarts")),
+                                         "pid": counter(fields.get("MainPID")) or None,
+                                         "active_since": counter(fields.get("ActiveEnterTimestampMonotonic")) or None,
+                                         "enabled": fields.get("UnitFileState", "unknown")}
         return records
     except (OSError, subprocess.SubprocessError):
         return {}
@@ -137,25 +153,102 @@ def host_metrics():
     return result
 
 
-def snapshot(root):
-    paths = source_states()
-    sampled = time.monotonic()
-    states = service_states()
+def parse_encoder_sessions(output):
+    """Parse the observed nvidia-smi encodersessions table; latest complete row per session."""
+    latest = {}
+    for line in output.splitlines():
+        parts = line.split()
+        if len(parts) != 8 or not all(p.isdecimal() for p in parts[:3]):
+            continue
+        gpu, session, pid, codec, width, height, fps, latency = parts
+        if codec not in ("H.264", "H.265", "AV1"):
+            continue
+        values = [counter(v) for v in (width, height, fps, latency)]
+        if any(v is None for v in values) or not all(values[:2]) or int(pid) <= 0:
+            continue
+        latest[(int(gpu), int(session))] = {
+            "pid": int(pid), "codec": codec, "resolution": values[:2],
+            "fps": values[2], "latency_ms": round(values[3] / 1000, 3),
+        }
+    by_pid = {}
+    for row in latest.values():
+        by_pid.setdefault(row["pid"], []).append(row)
+    # Do not guess which session belongs to a camera if a process has several.
+    return {pid: rows[0] for pid, rows in by_pid.items() if len(rows) == 1}
+
+
+def encoder_sessions():
+    """This nvidia-smi subcommand streams output on the production driver."""
+    output = ""
+    try:
+        result = subprocess.run(
+            ["/usr/bin/nvidia-smi", "encodersessions"],
+            capture_output=True, text=True, timeout=2.5, check=False,
+        )
+        if result.returncode == 0:
+            output = result.stdout
+    except subprocess.TimeoutExpired as exc:
+        # Timeout is expected on drivers which continuously print samples.
+        output = exc.stdout or ""
+        if isinstance(output, bytes):
+            output = output.decode("utf-8", errors="replace")
+    except (OSError, subprocess.SubprocessError):
+        pass
+    # Ignore an incomplete final line if the process was stopped mid-write.
+    if output and not output.endswith("\n"):
+        output = output.rpartition("\n")[0]
+    return parse_encoder_sessions(output)
+
+
+def service_info(states, unit, now):
+    row = states.get(unit, {})
+    started = row.get("active_since")
+    active = row.get("state") == "active"
     return {
+        "state": row.get("state", "unknown"),
+        "substate": row.get("substate", "unknown"),
+        "enabled": row.get("enabled", "unknown"),
+        "restarts": row.get("restarts"),
+        "pid": row.get("pid") if active else None,
+        "uptime": round(now - started / 1e6) if active and started
+                  and 0 < started / 1e6 <= now else None,
+    }
+
+
+def snapshot(root):
+    # Independent, bounded probes: avoid serial waits on the GPU and systemd.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        state_future = pool.submit(service_states)
+        host_future = pool.submit(host_metrics)
+        nvenc_future = pool.submit(encoder_sessions)
+        paths = source_states()
+        sampled = time.monotonic()
+        states = state_future.result()
+        host = host_future.result()
+        nvenc = nvenc_future.result()
+    cameras = []
+    for i, path, label, unit in CAMERAS:
+        source = (paths or {}).get(path, {})
+        encoded = (paths or {}).get(path + "-h264", {})
+        local = service_info(states, unit, sampled)
+        ready = None if paths is None else encoded.get("ready") is True
+        cameras.append({
+            "id": i, "path": path, "name": label,
+            "source_ready": None if paths is None else source.get("ready") is True,
+            "worker": local["state"], "worker_substate": local["substate"],
+            "restarts": local["restarts"], **path_metrics(source),
+            "encoder": local,
+            "h264": {"path": path + "-h264", "ready": ready, **path_metrics(encoded)},
+            "nvenc": nvenc.get(local["pid"]) if ready is True else None,
+            "relay": service_info(states, relay_unit(path), sampled),
+            "uploader": service_info(states, upload_unit(i), sampled),
+            "preview_age": preview_age(root, i, time.time()),
+        })
+    return {
+        "version": "0.4",
         "mediamtx": states.get("mediamtx.service", {}).get("state", "unknown"),
-        "sample_time": sampled,
-        "host": host_metrics(),
-        "api_available": paths is not None,
-        "cameras": [
-            {"id": i, "path": path, "name": label,
-             "source_ready": None if paths is None else paths.get(path, {}).get("ready") is True,
-             "worker": states.get(unit, {}).get("state", "unknown"),
-             "worker_substate": states.get(unit, {}).get("substate", "unknown"),
-             "restarts": states.get(unit, {}).get("restarts"),
-             **path_metrics((paths or {}).get(path)),
-             "preview_age": preview_age(root, i, time.time())}
-            for i, path, label, unit in CAMERAS
-        ],
+        "sample_time": sampled, "host": host,
+        "api_available": paths is not None, "cameras": cameras,
     }
 
 
