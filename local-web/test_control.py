@@ -10,17 +10,26 @@ import server
 
 class ControlTests(unittest.TestCase):
     def test_exact_command_allowlist(self):
-        for i in range(1, 9):
-            for action in ("start", "stop"):
-                unit = f"arena-volleyball-vps@{i}.service" if i <= 6 else f"arena-curling-vps@{i-6}.service"
-                self.assertEqual(control.command_for({"destination":"arena76-remote","camera":i,"action":action}),
-                                 ["/usr/bin/sudo","-n","/usr/bin/systemctl","--no-block",action,unit])
+        for target, units in control.TARGETS.items():
+            for i in range(1, 9):
+                for action in ("start", "stop", "enable", "disable"):
+                    options = ["--no-block"] if action in ("start", "stop") else []
+                    self.assertEqual(control.command_for({"destination":"arena76-remote","target":target,"camera":i,"action":action}),
+                                     ["/usr/bin/sudo","-n","/usr/bin/systemctl",*options,action,units[i]])
+
+    def test_group_commands(self):
+        for target, units in control.TARGETS.items():
+            for action in ("start","stop"):
+                self.assertEqual(control.command_for({"destination":"arena76-remote","target":target,"camera":"all","action":action}),
+                                 ["/usr/bin/sudo","-n","/usr/bin/systemctl","--no-block",action,*[units[i] for i in range(1,9)]])
 
     def test_invalid_actions_never_reach_systemctl(self):
-        good = {"destination":"arena76-remote","camera":1,"action":"start"}
+        good = {"destination":"arena76-remote","target":"relay","camera":1,"action":"start"}
         for changes in ({"camera":True},{"camera":"1"},{"camera":0},{"camera":9},
-                        {"action":"restart"},{"action":"enable"},{"action":[]},
-                        {"destination":"other"},{"unit":"mediamtx.service"}):
+                        {"action":"restart"},{"action":"mask"},{"action":[]},
+                        {"target":"encoder"},{"target":[]},{"destination":"other"},
+                        {"unit":"mediamtx.service"},{"camera":"all","action":"disable"},
+                        {"camera":"all","action":"enable"}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 control.command_for({**good, **changes})
 
@@ -29,8 +38,12 @@ class ControlTests(unittest.TestCase):
         lines = (Path(__file__).parent / "deploy/arena-restream-control.sudoers").read_text().splitlines()
         actual = {line for line in lines if line and not line.startswith("#")}
         expected = {"arena-restream ALL=(root) NOPASSWD: " + " ".join(control.command_for(
-            {"destination":"arena76-remote","camera":i,"action":action})[2:])
-            for i in range(1,9) for action in ("start","stop")}
+            {"destination":"arena76-remote","target":target,"camera":i,"action":action})[2:])
+            for target in ("relay","jpeg") for i in range(1,9) for action in ("start","stop","enable","disable")}
+        expected.update("arena-restream ALL=(root) NOPASSWD: " + " ".join(control.command_for(
+            {"destination":"arena76-remote","target":target,"camera":"all","action":action})[2:])
+            for target in ("relay","jpeg") for action in ("start","stop"))
+        self.assertEqual(len(actual), 68)
         self.assertEqual(actual, expected)
 
     def test_http_authorization_and_input_validation(self):
@@ -39,7 +52,7 @@ class ControlTests(unittest.TestCase):
             thread = threading.Thread(target=httpd.serve_forever, daemon=True)
             thread.start()
             host = control.HOST
-            payload = {"destination":"arena76-remote","camera":1,"action":"stop"}
+            payload = {"destination":"arena76-remote","target":"relay","camera":1,"action":"stop"}
             headers = {"Host":host,"Origin":control.ORIGIN,"Content-Type":"application/json",
                        "Authorization":"Bearer " + "x"*43}
             def post(overrides=None, data=None, path="/api/relay/action"):
@@ -60,6 +73,8 @@ class ControlTests(unittest.TestCase):
                     self.assertEqual(post({"Content-Type":"text/plain"}),415)
                     self.assertEqual(post(data={**payload,"camera":9}),400)
                     self.assertEqual(post(path="/api/status"),404)
+                    self.assertEqual(post({"Authorization":"Bearer wrong"},data={},path="/api/control/unlock"),401)
+                    self.assertEqual(post(data={},path="/api/control/unlock"),200)
                     submit.assert_not_called()
                     self.assertEqual(post(),202)
                     submit.assert_called_once_with(payload)

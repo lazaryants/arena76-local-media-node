@@ -105,3 +105,26 @@ Tests: python3 -B -m unittest -v in local-web. The HTTP tests mock command
 submission; no real relay operation is performed. On the real server verify
 that stopping one test relay leaves its H.264 source and JPEG uploader running,
 then start it again. Check sudo -l -U arena-restream for exact privileges.
+
+
+## Restreams 0.5.1 upgrade
+
+Adds separate start/stop and autostart controls for each relay and JPEG uploader.
+Group Start all / Stop all are separate for video and JPEG; no group enable/disable.
+The 68 exact sudo commands are 64 individual operations and four fixed group
+commands. Enable/disable have no --now and do not start/stop a service. Systemd
+may reload unit configuration during enable/disable. The token is verified
+when Unlock is clicked, then checked on every action. HTTP 202 means command
+accepted, not successful external delivery. Group jobs are not transactional;
+inspect actual states after a request, including failures/timeouts.
+The existing token, SSH tunnel, nginx and media units are unchanged.
+
+For an installed 0.5.0, after git pull and tests, run:
+    sudo bash deploy/update-restream-control.sh
+    sudo systemctl restart arena76-local-web.service
+
+The updater verifies the old or current exact sudoers and the existing unit,
+backs up installed control code and sudoers, then restarts only the control
+service. It attempts rollback on error. Keep the printed backup path.
+The old initial installer is not the upgrade path. Fresh installation uses
+install-restream-control.sh with the new sudoers file.

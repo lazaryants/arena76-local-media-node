@@ -2,11 +2,11 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Arena76 Local — Restreams</title><link rel="icon" href="/favicon.svg"><script src="/theme.js"></script><link rel="stylesheet" href="/style.css"></head>
 <body><header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">🏐</span><div class="brand-copy"><div class="brand-title">Arena76 Local</div><div class="brand-subtitle">Local media and broadcasting server</div></div></div>
-<div class="topbar-actions"><nav class="nav-menu"><a href="/" id="monitorLink">Monitoring</a><a href="/restreams" class="active">Restreams</a></nav><div class="account-slot"><span id="accessMode">Read-only · 0.5.0</span></div></div></header>
+<div class="topbar-actions"><nav class="nav-menu"><a href="/" id="monitorLink">Monitoring</a><a href="/restreams" class="active">Restreams</a></nav><div class="account-slot"><span id="accessMode">Read-only · 0.5.1</span></div></div></header>
 <main class="restream-main"><div class="page-heading"><div><h1>Restreams</h1><p id="statusLine">Connecting…</p></div></div>
 <section class="restream-panel"><h2>Access</h2><p id="accessInfo">Checking control availability…</p>
-<form id="authForm" class="restream-auth" hidden><label for="controlToken">Control token</label><input type="password" id="controlToken" autocomplete="off" spellcheck="false" maxlength="128" required><button class="restream-button" type="submit">Unlock</button><button class="restream-button" type="button" id="lockControl" disabled>Lock</button></form>
+<form id="authForm" class="restream-auth" hidden><label for="controlToken">Control token</label><input type="password" id="controlToken" autocomplete="off" spellcheck="false" maxlength="128" required><button class="restream-button" type="submit" id="unlockControl">Unlock</button><button class="restream-button" type="button" id="lockControl" disabled>Lock</button></form>
 <p id="actionMessage" class="restream-message" role="status" aria-live="polite"></p></section>
 <div id="destinations"><section class="restream-panel">Loading destinations…</section></div>
-<p>Start / Stop affect video relay only. Local H.264, H.265, JPEG upload and autostart are unchanged. Process status is not proof of remote delivery.</p>
+<p>Start / Stop affect only the selected external service. Autostart changes boot configuration only. Local H.264, H.265 and local JPEG generation remain unchanged. Process status is not proof of remote delivery.</p>
 </main><script src="/restreams.js"></script></body></html>

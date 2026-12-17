@@ -1135,3 +1135,13 @@ video {
 .restream-summary strong { font-size: 21px; display: block; margin-top: 5px; }
 .restream-message { min-height: 1.6em; overflow-wrap: anywhere; }
 .restream-message.error { color: var(--error); }
+
+/* 0.5.1: independent runtime and boot-state controls. */
+.restream-group-bar { display: flex; flex-wrap: wrap; gap: 12px 26px; padding: 12px 0; border-top: 1px solid var(--border); }
+.restream-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.restream-actions strong { font-size: 12px; }
+.restream-auto { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.restream-auto input { width: 16px; height: 16px; accent-color: var(--primary); }
+.restream-auto input:disabled { cursor: default; }
+.restream-table td:last-child { text-align: left; }
+.restream-table { min-width: 760px; }

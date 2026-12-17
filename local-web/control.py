@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SSH-only, token-authorized control of the eight existing VPS relay units."""
+"""SSH-only, token-authorized control of the sixteen external services."""
 import hmac
 import json
 import mimetypes
@@ -16,33 +16,42 @@ HOST = f"127.0.0.1:{PORT}"
 ORIGIN = f"http://{HOST}"
 DESTINATION = "arena76-remote"
 RELAY_UNITS = {i: server.relay_unit(path) for i, path, _, _ in server.CAMERAS}
-ACTIONS = frozenset(("start", "stop"))
+JPEG_UNITS = {i: server.upload_unit(i) for i, _, _, _ in server.CAMERAS}
+TARGETS = {"relay": RELAY_UNITS, "jpeg": JPEG_UNITS}
+ACTIONS = frozenset(("start", "stop", "enable", "disable"))
 ASSETS = server.ASSETS - {"index.html", "local.js"}
 ACTION_LOCK = threading.Lock()
 
 
 def command_for(payload):
-    if not isinstance(payload, dict) or set(payload) != {"destination", "camera", "action"}:
+    if not isinstance(payload, dict) or set(payload) != {"destination", "target", "camera", "action"}:
         raise ValueError("Invalid request")
-    camera, action = payload["camera"], payload["action"]
-    if (payload["destination"] != DESTINATION or type(camera) is not int
-            or camera not in RELAY_UNITS or not isinstance(action, str)
-            or action not in ACTIONS):
+    camera, action, target = payload["camera"], payload["action"], payload["target"]
+    if (payload["destination"] != DESTINATION or not isinstance(target, str)
+            or target not in TARGETS or not isinstance(action, str) or action not in ACTIONS):
         raise ValueError("Invalid request")
-    return ["/usr/bin/sudo", "-n", "/usr/bin/systemctl", "--no-block",
-            action, RELAY_UNITS[camera]]
+    units = TARGETS[target]
+    if type(camera) is int and camera in units:
+        selected = [units[camera]]
+    elif camera == "all" and action in ("start", "stop"):
+        selected = [units[i] for i in sorted(units)]
+    else:
+        raise ValueError("Invalid request")
+    # No --now: enable/disable affect boot configuration only.
+    options = ["--no-block"] if action in ("start", "stop") else []
+    return ["/usr/bin/sudo", "-n", "/usr/bin/systemctl", *options, action, *selected]
 
 
 def submit_action(payload):
     command = command_for(payload)
     with ACTION_LOCK:
         try:
-            result = subprocess.run(command, capture_output=True, timeout=5, check=False)
+            result = subprocess.run(command, capture_output=True, timeout=6, check=False)
             accepted = result.returncode == 0
         except (OSError, subprocess.SubprocessError):
             accepted = False
         # No token, command output, protected URL or user-supplied string in logs.
-        print(f"Restream action camera={payload['camera']} action={payload['action']} accepted={accepted}",
+        print(f"Restream action target={payload['target']} camera={payload['camera']} action={payload['action']} accepted={accepted}",
               flush=True)
         return accepted
 
@@ -80,7 +89,7 @@ class ControlHandler(server.Handler):
     def do_POST(self):
         if not self.allowed_host() or self.headers.get_all("Origin") != [ORIGIN]:
             return self.json_response(403, {"error": "Forbidden"})
-        if self.path != "/api/relay/action":
+        if self.path not in ("/api/relay/action", "/api/control/unlock"):
             return self.json_response(404, {"error": "Not found"})
         auth = self.headers.get_all("Authorization") or []
         expected = b"Bearer " + self.server.control_token
@@ -97,9 +106,15 @@ class ControlHandler(server.Handler):
             if not 0 < size <= 512:
                 raise ValueError("Length")
             payload = json.loads(self.rfile.read(size))
-            command_for(payload)
+            if self.path == "/api/control/unlock":
+                if payload != {}:
+                    raise ValueError("Invalid request")
+            else:
+                command_for(payload)
         except (OSError, ValueError, TypeError, RecursionError):
             return self.json_response(400, {"error": "Invalid request"})
+        if self.path == "/api/control/unlock":
+            return self.json_response(200, {"authenticated": True})
         if submit_action(payload):
             return self.json_response(202, {"accepted": True})
         return self.json_response(503, {"error": "Request not confirmed; check state"})
