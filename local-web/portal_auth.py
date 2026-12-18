@@ -254,7 +254,7 @@ def create_app(users_file, secret):
         # Deny by default, including direct access to other sports' media.
         if path in ("/","/api/operator","/monitoring","/api/status"):
             pass
-        elif path in ("/api/remote","/users"):
+        elif path in ("/api/remote","/users","/configuration","/api/encoding"):
             if username!="admin":
                 return "",403
         elif (m:=re.fullmatch(r"/preview/([1-8])\.jpg",path)):
@@ -271,7 +271,7 @@ def create_app(users_file, secret):
             if username=="viewer":
                 return "",403
             # The Users HTML form supplies a token in its body, validated in Flask.
-            if path!="/users" and (path not in ("/api/operator","/api/remote") or not csrf_valid(request.headers.get("X-CSRF-Token",""))):
+            if path!="/users" and (path not in ("/api/operator","/api/remote","/api/encoding") or not csrf_valid(request.headers.get("X-CSRF-Token",""))):
                 return "",403
         return "",204,{"X-Arena-Operator":username}
 

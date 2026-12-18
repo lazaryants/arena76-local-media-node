@@ -11,6 +11,9 @@ window.arenaSession = fetch("/api/session",{cache:"no-store"}).then(async r=>{
     if(data.scope==="admin"&&nav&&!nav.querySelector('a[href="/users"]')){
         const link=document.createElement("a");link.href="/users";link.textContent="Users";nav.append(link);
     }
+    if(data.scope==="admin"&&nav&&!nav.querySelector('a[href="/configuration"]')){
+        const link=document.createElement("a");link.href="/configuration";link.textContent="Configuration";nav.append(link);
+    }
     const slot=document.querySelector(".account-slot");
     if(slot){
         const form=document.createElement("form");form.method="post";form.action="/logout";form.className="portal-logout";

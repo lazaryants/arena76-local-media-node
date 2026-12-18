@@ -179,3 +179,19 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(self.client.post("/login",data={"username":"admin","password":"wrong","csrf_token":token}).status_code,200)
         self.assertEqual(self.client.get("/api/session").status_code,401)
         self.assertEqual(self.client.post("/login",data={"username":"admin","password":"test-pass","csrf_token":token}).status_code,302)
+
+    def test_configuration_admin_only_and_csrf(self):
+        for role in ("volleyball","curling","admin"):
+            csrf=self.sign_in(role)
+            expected=204 if role=="admin" else 403
+            self.assertEqual(self.auth("/configuration").status_code,expected)
+            self.assertEqual(self.auth("/api/encoding").status_code,expected)
+            self.assertEqual(self.auth("/api/encoding","POST",csrf).status_code,expected)
+            self.assertEqual(self.auth("/api/encoding","POST").status_code,403)
+            self.client.post("/logout",data={"csrf_token":csrf})
+        self.client.get("/login")
+        with self.client.session_transaction() as sess:
+            csrf=sess["csrf_token"]
+        self.client.post("/login",data={"mode":"viewer","csrf_token":csrf})
+        self.assertEqual(self.auth("/configuration").status_code,403)
+        self.assertEqual(self.auth("/api/encoding").status_code,403)

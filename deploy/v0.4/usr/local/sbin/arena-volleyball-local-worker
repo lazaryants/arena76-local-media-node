@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import os
+import json
 import queue
 import re
 import shlex
@@ -299,6 +300,12 @@ def main():
     )
     target_url = "rtmp://127.0.0.1:1935/" + camera["source_path"] + "-h264"
     field_id = camera["field_id"]
+    bitrate_file = Path("/etc/arena76/encoding/bitrates.json")
+    bitrate = 4500
+    if bitrate_file.exists():
+        bitrate = json.loads(bitrate_file.read_text(encoding="utf-8"))[str(field_id)]
+    if type(bitrate) is not int or not 2500 <= bitrate <= 8000 or bitrate % 500:
+        raise RuntimeError("Invalid configured encoder bitrate")
 
     secrets = (
         source_url,
@@ -336,6 +343,7 @@ def main():
         decoded.
         ! queue
         ! nvh264enc
+            name=encoder
             preset=p4
             rc-mode=cbr
             bitrate=4500
@@ -386,6 +394,8 @@ def main():
         pipeline_description
     )
 
+    encoder = pipeline.get_by_name("encoder")
+    encoder.set_property("bitrate", bitrate)
     source = pipeline.get_by_name("src")
     output = pipeline.get_by_name("output")
     preview_sink = pipeline.get_by_name(
@@ -594,6 +604,7 @@ def main():
         flush=True,
     )
 
+    print(f"Arena76 encoder camera={field_id} bitrate={bitrate} kbps", flush=True)
     result = pipeline.set_state(
         Gst.State.PLAYING
     )

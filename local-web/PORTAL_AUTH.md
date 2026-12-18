@@ -103,3 +103,18 @@ output error category is not proof of a bad key or particular network issue.
 New worker error categories appear after the next normal relay start.
 No media services are restarted by the upgrade. Configuration of encoder
 bitrate and audio modes is not part of this update.
+
+## Encoder Configuration
+After the diagnostics update, run tests and deploy/update-portal-encoding.sh.
+The admin-only Configuration page saves integer bitrates 2500–8000 kbps
+in 500 kbps steps in /etc/arena76/encoding/bitrates.json, one setting per
+camera. Group save is atomic; it does not restart a service. The new
+local NVENC worker scripts read their value only on startup. The explicit
+Apply button confirms disruption and requests try-restart of one fixed,
+currently running encoder. Other encoders are not restarted. The current
+invocation's startup marker confirms the bitrate requested at startup;
+older processes without the marker are shown as unconfirmed. Audio and
+network overhead are not included in the estimate. Cameras and NVR
+configuration are untouched. Installer refuses unreviewed local worker
+differences. It tests pipeline construction and roles without restarting
+media. Audio mode remains unchanged in this update.

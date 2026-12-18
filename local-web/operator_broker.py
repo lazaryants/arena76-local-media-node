@@ -18,6 +18,7 @@ import destination_admin as admin
 from destinations import validate, read_config, public_config
 
 ROOT = Path("/etc/arena76/operator-streams")
+ENCODING = Path("/etc/arena76/encoding/bitrates.json")
 NAMES = {**{i: f"Volleyball {i}" for i in range(1,7)},
          **{i+6: f"Curling {i}" for i in range(1,3)}}
 ROLES = {"volleyball": frozenset(range(1,7)), "curling": frozenset((7,8)), "admin": frozenset(range(1,9)), "viewer": frozenset(range(1,9))}
@@ -344,6 +345,112 @@ def diagnostics(slot,allowed):
             "journal_available":journal_available,"events":events}
 
 
+def encoder_unit(slot):
+    unit(slot)
+    return f"arena-volleyball@{slot}.service" if slot<=6 else f"arena-curling@{slot-6}.service"
+
+
+def valid_bitrate(value):
+    return type(value) is int and 2500<=value<=8000 and value%500==0
+
+
+def read_bitrates():
+    try:
+        data=json.loads(ENCODING.read_text(encoding="utf-8"))
+        if set(data)!=set(map(str,NAMES)) or not all(valid_bitrate(v) for v in data.values()):
+            raise ValueError
+        return data
+    except (OSError,ValueError,TypeError):
+        raise admin.Rejected("Invalid encoder configuration") from None
+
+
+def save_bitrates(data):
+    fd,tmp=tempfile.mkstemp(prefix=".bitrates-",dir=ENCODING.parent)
+    try:
+        with os.fdopen(fd,"w") as out:
+            json.dump(data,out)
+            out.write("\n")
+            out.flush()
+            os.fsync(out.fileno())
+            os.fchmod(out.fileno(),0o644)
+        os.replace(tmp,ENCODING)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def encoder_states():
+    units=[encoder_unit(i) for i in NAMES]
+    output=admin.run("--no-pager","show","-p","Id,ActiveState,SubState,InvocationID,Job",*units)
+    result={}
+    for block in output.split("\n\n"):
+        fields=dict(line.split("=",1) for line in block.splitlines() if "=" in line)
+        if fields.get("Id") in units:
+            result[fields["Id"]]=fields
+    return result
+
+
+def applied_bitrates(info):
+    # Match only startup markers from the currently running invocation.
+    result={}
+    try:
+        r=subprocess.run(["/usr/bin/journalctl","--no-pager","-b","-u","arena-volleyball@*.service",
+                          "-u","arena-curling@*.service","--grep","^Arena76 encoder camera=","-n","100","-o","json"],
+                         capture_output=True,text=True,timeout=3,check=False)
+        if r.returncode:
+            return result
+        for line in r.stdout.splitlines():
+            row=json.loads(line)
+            msg=row.get("MESSAGE")
+            m=re.fullmatch(r"Arena76 encoder camera=([1-8]) bitrate=([0-9]{4}) kbps",msg) if isinstance(msg,str) else None
+            if not m:
+                continue
+            i,value=int(m[1]),int(m[2])
+            name=encoder_unit(i)
+            state=info.get(name,{})
+            invocation=state.get("InvocationID")
+            if (state.get("ActiveState")=="active" and invocation and invocation.strip("0")
+                    and row.get("_SYSTEMD_UNIT")==name and row.get("_SYSTEMD_INVOCATION_ID")==invocation
+                    and valid_bitrate(value)):
+                result[i]=value
+    except (OSError,ValueError,TypeError,subprocess.SubprocessError):
+        pass
+    return result
+
+
+def encoding_action(req,role):
+    if role!="admin":
+        raise admin.Rejected("Administrator required")
+    op=req["op"]
+    if op=="encoding_list" and set(req)=={"op"}:
+        configured=read_bitrates()
+        info=encoder_states()
+        applied=applied_bitrates(info)
+        return {"ok":True,"items":[{"camera":i,"name":name,"bitrate":configured[str(i)],
+                "applied":applied.get(i),"state":info.get(encoder_unit(i),{}).get("ActiveState","unknown"),
+                "substate":info.get(encoder_unit(i),{}).get("SubState","unknown")}
+                for i,name in NAMES.items()]}
+    if op=="encoding_save" and set(req)=={"op","slots","bitrate"}:
+        slots=selected_slots(req["slots"])
+        if not valid_bitrate(req["bitrate"]):
+            raise admin.Rejected("Bitrate must be 2500–8000 kbps in steps of 500")
+        data=read_bitrates()
+        for i in slots:
+            data[str(i)]=req["bitrate"]
+        save_bitrates(data)
+        return {"ok":True}
+    if op=="encoding_apply" and set(req)=={"op","slot","confirm"} and req["confirm"] is True:
+        name=encoder_unit(req["slot"])
+        read_bitrates()
+        info=encoder_states().get(name,{})
+        if info.get("ActiveState")!="active" or info.get("SubState")!="running" or info.get("Job")!="0":
+            raise admin.Rejected("Encoder not running or busy")
+        # Only one fixed unit per explicit confirmation. Never start a stopped encoder.
+        admin.run("--no-block","try-restart",name)
+        return {"ok":True}
+    raise admin.Rejected("Invalid encoding operation")
+
+
 def dispatch(req):
     if not isinstance(req,dict):
         raise admin.Rejected("Invalid request")
@@ -353,6 +460,8 @@ def dispatch(req):
     allowed=ROLES[role]
     req={k:v for k,v in req.items() if k!="role"}
     op=req.get("op")
+    if op in ("encoding_list","encoding_save","encoding_apply"):
+        return encoding_action(req,role)
     if role=="viewer":
         if req=={"op":"list"}:
             return viewer_list()
@@ -424,7 +533,7 @@ def dispatch(req):
 def acquire_request_lock(lock, req, timeout=1.5):
     # Status and explicit URL reads do not mutate any configuration or unit.
     # They can run concurrently, but must not overlap a configuration change.
-    read_only=isinstance(req,dict) and req.get("op") in ("list","remote_list","profile_read","diagnostics")
+    read_only=isinstance(req,dict) and req.get("op") in ("list","remote_list","profile_read","diagnostics","encoding_list")
     mode=fcntl.LOCK_SH if read_only else fcntl.LOCK_EX
     deadline=time.monotonic()+timeout
     while True:

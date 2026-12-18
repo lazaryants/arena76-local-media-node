@@ -348,3 +348,48 @@ class OperatorTests(unittest.TestCase):
                 self.assertEqual([e["code"] for e in d["events"]],["send_timeout","bytes_sent","output_error"])
                 self.assertEqual(d["events"][1]["bytes"],1234)
                 self.assertNotIn("secret",str(d))
+
+    def test_encoding_save_is_admin_only_and_does_not_restart(self):
+        path=ob.ROOT/"bitrates.json"
+        initial={str(i):4500 for i in range(1,9)}
+        path.write_text(__import__("json").dumps(initial))
+        req={"op":"encoding_save","slots":[1,2,3,4,5,6],"bitrate":3500}
+        with patch.object(ob,"ENCODING",path),patch.object(ob.admin,"run") as run:
+            for role in ("volleyball","curling","viewer"):
+                with self.assertRaises(ob.admin.Rejected):
+                    ob.dispatch({**req,"role":role})
+            for bad in (True,0,3499,8500,"4500"):
+                with self.assertRaises(ob.admin.Rejected):
+                    ob.dispatch({**req,"role":"admin","bitrate":bad})
+            self.assertEqual(ob.read_bitrates(),initial)
+            self.assertTrue(ob.dispatch({**req,"role":"admin"})["ok"])
+            self.assertEqual(ob.read_bitrates(),{str(i):3500 if i<=6 else 4500 for i in range(1,9)})
+            run.assert_not_called()
+
+    def test_encoding_apply_exactly_one_running_unit(self):
+        path=ob.ROOT/"bitrates.json"
+        path.write_text(__import__("json").dumps({str(i):4500 for i in range(1,9)}))
+        name="arena-curling@1.service"
+        info={name:{"ActiveState":"active","SubState":"running","Job":"0"}}
+        req={"op":"encoding_apply","slot":7,"confirm":True,"role":"admin"}
+        with patch.object(ob,"ENCODING",path),patch.object(ob,"encoder_states",return_value=info),patch.object(ob.admin,"run") as run:
+            for bad in ({**req,"role":"viewer"},{**req,"role":"curling"},{**req,"slot":9},{**req,"confirm":False},{**req,"slot":True},{**req,"unit":"other.service"},{**req,"slot":1}):
+                with self.assertRaises(ob.admin.Rejected):
+                    ob.dispatch(bad)
+            run.assert_not_called()
+            ob.dispatch(req)
+            run.assert_called_once_with("--no-block","try-restart",name)
+
+    def test_encoding_applied_marker_matches_running_invocation(self):
+        import json
+        name=ob.encoder_unit(1)
+        info={name:{"ActiveState":"active","InvocationID":"abc"}}
+        def row(message,invocation,service=name):
+            return json.dumps({"MESSAGE":message,"_SYSTEMD_UNIT":service,"_SYSTEMD_INVOCATION_ID":invocation})
+        raw="\n".join([row("Arena76 encoder camera=1 bitrate=3500 kbps","old"),
+                       row("Arena76 encoder camera=1 bitrate=6000 kbps","abc",ob.encoder_unit(2)),
+                       row("Arena76 encoder camera=1 bitrate=4500 kbps","abc")])
+        with patch.object(ob.subprocess,"run") as run:
+            run.return_value.returncode=0
+            run.return_value.stdout=raw
+            self.assertEqual(ob.applied_bitrates(info),{1:4500})

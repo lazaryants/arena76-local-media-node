@@ -54,6 +54,19 @@ server {
         proxy_read_timeout 20s;
     }
     location = /portal-users.css { auth_request off; try_files $uri =404; }
+    location = /configuration {
+        error_page 401 = @portal_login;
+        try_files /configuration.html =404;
+    }
+    location = /configuration.js { auth_request off; try_files $uri =404; }
+    location = /configuration.css { auth_request off; try_files $uri =404; }
+    location = /api/encoding {
+        proxy_pass http://unix:/run/arena76-operator/api.sock:;
+        proxy_set_header X-Arena-Operator $arena_role;
+        proxy_set_header Authorization "";
+        proxy_set_header Host localhost;
+        proxy_read_timeout 20s;
+    }
     location = /api/session {
         auth_request off;
         proxy_pass http://unix:/run/arena76-portal-auth/auth.sock:;

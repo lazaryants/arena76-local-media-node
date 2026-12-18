@@ -77,6 +77,11 @@ class Handler(BaseHTTPRequestHandler):
         user = self.user()
         if not user:
             return self.response(403, {"ok":False})
+        if self.path == "/api/encoding":
+            if user!="admin":
+                return self.response(403, {"ok":False})
+            result=broker({"op":"encoding_list","role":user})
+            return self.response(200 if result["ok"] else 503,result)
         if self.path == "/api/remote":
             if user!="admin":
                 return self.response(403, {"ok":False})
@@ -93,9 +98,9 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get_all("X-Arena-Action") != ["1"]
                 or self.headers.get("Sec-Fetch-Site") == "cross-site"):
             return self.response(403, {"ok":False})
-        if self.path not in ("/api/operator","/api/remote"):
+        if self.path not in ("/api/operator","/api/remote","/api/encoding"):
             return self.response(404, {"ok":False})
-        if self.path=="/api/remote" and user!="admin":
+        if self.path in ("/api/remote","/api/encoding") and user!="admin":
             return self.response(403, {"ok":False})
         try:
             lengths = self.headers.get_all("Content-Length") or []
@@ -107,7 +112,21 @@ class Handler(BaseHTTPRequestHandler):
             req = json.loads(self.rfile.read(int(lengths[0])))
             if not isinstance(req,dict):
                 raise ValueError
-            if self.path=="/api/remote":
+            if self.path=="/api/encoding":
+                if req.get("op")=="encoding_save":
+                    if (set(req)!={"op","slots","bitrate"} or type(req["bitrate"]) is not int
+                            or not 2500<=req["bitrate"]<=8000 or req["bitrate"]%500
+                            or not isinstance(req["slots"],list) or not 1<=len(req["slots"])<=8
+                            or any(type(i) is not int or not 1<=i<=8 for i in req["slots"])
+                            or len(set(req["slots"]))!=len(req["slots"])):
+                        raise ValueError
+                elif req.get("op")=="encoding_apply":
+                    if (set(req)!={"op","slot","confirm"} or type(req["slot"]) is not int
+                            or not 1<=req["slot"]<=8 or req["confirm"] is not True):
+                        raise ValueError
+                else:
+                    raise ValueError
+            elif self.path=="/api/remote":
                 if (set(req)!={"op","target","slots","action"} or req["op"]!="remote_action"
                         or req["target"] not in ("relay","jpeg")
                         or req["action"] not in ("start","stop","enable","disable")
