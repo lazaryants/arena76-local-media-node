@@ -28,6 +28,7 @@ function controls(){
         node.profileName.readOnly=locked||node.loadingProfile;
         node.save.disabled=locked||node.loadingProfile;
         for(const b of node.profileList.querySelectorAll("button,input"))b.disabled=b.dataset.read==="true"?disabled:locked||b.dataset.selected==="true";
+        node.diagButton.disabled=disabled||node.diagLoading;
         node.start.disabled=disabled||!i?.configured||!["inactive","failed"].includes(i?.state);
         node.stop.disabled=disabled||!["active","activating","reloading"].includes(i?.state);
     }
@@ -93,9 +94,51 @@ function create(item){
     start.onclick=()=>action("start",[item.slot]);
     stop.onclick=()=>action("stop",[item.slot]);
     individual.append(start,stop);
-    detail.append(status,rate,camera,configured,profileList,edit,form,individual);card.append(label,image,detail);
+    const diagButton=el("button","Диагностика","url-button diagnostic-toggle");diagButton.type="button";
+    const diagPanel=el("div",undefined,"diagnostic-panel");diagPanel.hidden=true;
+    diagButton.onclick=()=>openDiagnostics(item.slot);
+    detail.append(status,rate,camera,configured,profileList,edit,form,individual,diagButton,diagPanel);card.append(label,image,detail);
     check.addEventListener("change",()=>{if(check.checked)chosen.add(item.slot);else chosen.delete(item.slot);controls()});
-    $("cards").append(card);return {card,check,title,image,status,rate,camera,configured,edit,save,url,form,profileName,profileList,openForm,start,stop,lastImage:0,profileSignature:null,loadingProfile:false};
+    $("cards").append(card);return {card,check,title,image,status,rate,camera,configured,edit,save,url,form,profileName,profileList,openForm,start,stop,lastImage:0,profileSignature:null,loadingProfile:false,diagButton,diagPanel,diagLoading:false};
+}
+const diagnosticLabels={
+    starting:"Запуск Relay",
+    bytes_sent:"Передано данных",
+    startup_failed:"Не удалось запустить медиаконвейер",
+    pipeline_error:"Ошибка медиаконвейера (точная причина неизвестна)",
+    source_error:"Ошибка локального RTSP-источника",
+    output_error:"Ошибка RTMP/RTMPS-выхода: проверьте адрес, ключ, сеть и принимающий сервер",
+    mux_error:"Ошибка объединения аудио и видео",
+    unexpected_eos:"Источник или конвейер неожиданно завершился",
+    send_timeout:"30 секунд без прогресса отправки данных",
+    worker_failure:"Ошибка запуска или выполнения Relay"
+};
+async function openDiagnostics(slot){
+    const n=nodes.get(slot);
+    if(!n||role==="viewer"||!available||busy||remoteBusy||n.diagLoading)return;
+    n.diagLoading=true;n.diagPanel.hidden=false;n.diagPanel.textContent="Загрузка диагностики…";controls();
+    try{
+        const r=await window.arenaApi("/api/operator",{method:"POST",headers:{"Content-Type":"application/json","X-Arena-Action":"1"},body:JSON.stringify({op:"diagnostics",slot}),cache:"no-store",signal:AbortSignal.timeout(15000)});
+        const d=await r.json();
+        if(!r.ok||!d.ok||!Array.isArray(d.events))throw Error();
+        n.diagPanel.replaceChildren();
+        n.diagPanel.append(el("strong","Служба: "+d.state+" / "+d.substate),
+            el("small","Результат: "+d.result+" · Перезапуски: "+(d.restarts??"—")));
+        n.diagPanel.append(el("small",d.journal_available?"Последние события (до 30 минут, включая прежние попытки):":"Журнал недоступен"));
+        if(d.journal_available&&!d.events.length)n.diagPanel.append(el("small","Нет событий в журнале за выбранный период."));
+        for(const e of d.events.slice().reverse()){
+            const label=diagnosticLabels[e.code];
+            if(!label)continue;
+            const time=new Date(e.time*1000).toLocaleTimeString();
+            n.diagPanel.append(el("small",time+" · "+label+(e.code==="bytes_sent"&&Number.isFinite(e.bytes)?": "+(e.bytes/1e6).toFixed(2)+" МБ":"")));
+        }
+    }catch(_){n.diagPanel.textContent="Диагностика недоступна. Попробуйте обновить."}
+    finally{
+        n.diagLoading=false;
+        const close=el("button","Закрыть","url-button");close.type="button";
+        close.onclick=()=>{n.diagPanel.hidden=true;n.diagPanel.replaceChildren();n.diagButton.textContent="Диагностика"};
+        n.diagPanel.append(close);n.diagButton.textContent="Обновить диагностику";controls();
+    }
 }
 function renderProfiles(n,i){
     const profiles=Array.isArray(i.profiles)?i.profiles:[];

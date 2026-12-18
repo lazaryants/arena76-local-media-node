@@ -92,3 +92,14 @@ It cannot read recipient names/URLs or invoke control actions, enforced
 by Flask, nginx authorization, operator API and broker. Remain LAN-only.
 The original credential-based install and migration scripts describe
 previous deployment stages; this upgrade targets the working 443 portal.
+
+## Relay diagnostics
+On the installed Users/observer portal, run tests and deploy/update-portal-diagnostics.sh.
+The login CSRF token remains available during anonymous status checks.
+Operators and admin can request recent relay diagnostics for permitted cameras;
+observer cannot. The broker returns fixed event categories and counters only,
+not raw journal messages. Recent events can include earlier attempts; the
+output error category is not proof of a bad key or particular network issue.
+New worker error categories appear after the next normal relay start.
+No media services are restarted by the upgrade. Configuration of encoder
+bitrate and audio modes is not part of this update.

@@ -82,6 +82,9 @@ def create_app(users_file, secret):
 
     def current_web_user():
         scope=session.get("username")
+        # Keep the pre-login CSRF token during anonymous session checks.
+        if scope is None:
+            return None
         if scope=="viewer" and session.get("observer") is True:
             return {"username":"viewer","scope":"viewer","role":"viewer"}
         try:

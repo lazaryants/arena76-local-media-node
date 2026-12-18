@@ -54,7 +54,7 @@ def states(slots):
     if not slots:
         return {}
     output=admin.run("--no-pager","show","-p",
-        "Id,ActiveState,SubState,UnitFileState,NRestarts,MainPID,InvocationID,Job",
+        "Id,ActiveState,SubState,UnitFileState,NRestarts,MainPID,InvocationID,Job,Result",
         *[unit(i) for i in slots])
     result={}
     for block in output.split("\n\n"):
@@ -277,6 +277,73 @@ def viewer_list():
     return {"ok":True,"role":"viewer","items":rows}
 
 
+# Only fixed diagnostic codes and numeric counters are returned. Never raw logs.
+DIAGNOSTIC_MESSAGES={
+    "Pipeline startup failed":"startup_failed",
+    "GStreamer pipeline error (details withheld)":"pipeline_error",
+    "GStreamer pipeline error: source":"source_error",
+    "GStreamer pipeline error: output":"output_error",
+    "GStreamer pipeline error: mux":"mux_error",
+    "GStreamer pipeline error: pipeline":"pipeline_error",
+    "Unexpected EOS":"unexpected_eos",
+    "RTMP send-progress timeout":"send_timeout",
+}
+
+def diagnostic_events(raw,slot):
+    events=[]
+    for line in raw.splitlines():
+        try:
+            row=json.loads(line)
+            if row.get("_SYSTEMD_UNIT")!=unit(slot):
+                continue
+            message=row.get("MESSAGE")
+            if not isinstance(message,str):
+                continue
+            code=DIAGNOSTIC_MESSAGES.get(message)
+            if not code and message==f"Slot {slot}: starting relay from "+(
+                f"volleyball{slot}" if slot<=6 else f"curling{slot-6}")+"-h264":
+                code="starting"
+            m=re.fullmatch(r"Slot ([1-8]): RTMP out bytes=([0-9]{1,20})",message)
+            if m and int(m[1])==slot:
+                code="bytes_sent"
+            if re.fullmatch(r"Relay failure: [A-Za-z_][A-Za-z0-9_]{0,80}",message):
+                code="worker_failure"
+            if not code:
+                continue
+            timestamp=int(row["__REALTIME_TIMESTAMP"])//1000000
+            if not 0<timestamp<4102444800:
+                continue
+            event={"time":timestamp,"code":code}
+            if code=="bytes_sent":
+                event["bytes"]=int(m[2])
+            events.append(event)
+        except (ValueError,KeyError,TypeError,AttributeError):
+            continue
+    return events[-20:]
+
+
+def diagnostics(slot,allowed):
+    service=unit(slot)
+    if slot not in allowed:
+        raise admin.Rejected("Camera not permitted")
+    info=states([slot]).get(service,{})
+    journal_available=False
+    events=[]
+    try:
+        result=subprocess.run(["/usr/bin/journalctl","--no-pager","-b","-u",service,
+            "--since","-30 minutes","-n","250","-o","json"],capture_output=True,text=True,timeout=3,check=False)
+        if result.returncode==0:
+            journal_available=True
+            events=diagnostic_events(result.stdout,slot)
+    except (OSError,ValueError,subprocess.SubprocessError):
+        pass
+    return {"ok":True,"state":info.get("ActiveState","unknown"),
+            "substate":info.get("SubState","unknown"),
+            "result":info.get("Result","unknown"),
+            "restarts":int(info["NRestarts"]) if info.get("NRestarts","").isdigit() else None,
+            "journal_available":journal_available,"events":events}
+
+
 def dispatch(req):
     if not isinstance(req,dict):
         raise admin.Rejected("Invalid request")
@@ -316,6 +383,8 @@ def dispatch(req):
                 "bitrate":traffic.get((i,info.get("InvocationID"))) if info.get("ActiveState")=="active" else None,
                 "restarts":int(info["NRestarts"]) if info.get("NRestarts","").isdigit() else None})
         return {"ok":True,"role":role,"items":rows}
+    if op=="diagnostics" and set(req)=={"op","slot"}:
+        return diagnostics(req["slot"],allowed)
     if isinstance(op,str) and op in PROFILE_OPS:
         return profile_action(req,allowed)
     if op=="save" and set(req)=={"op","slot","url"}:
@@ -355,7 +424,7 @@ def dispatch(req):
 def acquire_request_lock(lock, req, timeout=1.5):
     # Status and explicit URL reads do not mutate any configuration or unit.
     # They can run concurrently, but must not overlap a configuration change.
-    read_only=isinstance(req,dict) and req.get("op") in ("list","remote_list","profile_read")
+    read_only=isinstance(req,dict) and req.get("op") in ("list","remote_list","profile_read","diagnostics")
     mode=fcntl.LOCK_SH if read_only else fcntl.LOCK_EX
     deadline=time.monotonic()+timeout
     while True:

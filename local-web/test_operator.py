@@ -327,3 +327,24 @@ class OperatorTests(unittest.TestCase):
             finally:
                 httpd.shutdown()
                 thread.join(timeout=3)
+
+    def test_diagnostics_filters_secrets_and_scope(self):
+        import json
+        def entry(slot,message):
+            return json.dumps({"_SYSTEMD_UNIT":ob.unit(slot),"MESSAGE":message,"__REALTIME_TIMESTAMP":"1797566400000000"})
+        raw="\n".join([entry(1,"RTMP send-progress timeout"),entry(1,"error rtmp://example.org/live/secret"),
+                       entry(7,"Unexpected EOS"),entry(1,"Slot 1: RTMP out bytes=1234"),
+                       entry(1,"GStreamer pipeline error: output"),entry(1,"GStreamer pipeline error: rtmp://secret")])
+        req={"op":"diagnostics","slot":1}
+        with patch.object(ob,"states",return_value={ob.unit(1):self.quiet}),patch.object(ob.subprocess,"run") as run:
+            run.return_value.returncode=0
+            run.return_value.stdout=raw
+            for role in ("viewer","curling"):
+                with self.assertRaises(ob.admin.Rejected):
+                    ob.dispatch({**req,"role":role})
+            run.assert_not_called()
+            for role in ("volleyball","admin"):
+                d=ob.dispatch({**req,"role":role})
+                self.assertEqual([e["code"] for e in d["events"]],["send_timeout","bytes_sent","output_error"])
+                self.assertEqual(d["events"][1]["bytes"],1234)
+                self.assertNotIn("secret",str(d))

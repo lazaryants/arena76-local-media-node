@@ -168,3 +168,14 @@ class PortalTests(unittest.TestCase):
         self.assertNotEqual(account["password_hash"],old)
         self.assertEqual(account["login"],"ice_manager")
         self.assertEqual(account["role"],"manager")
+
+    def test_anonymous_session_check_preserves_login_csrf(self):
+        self.client.get("/login")
+        with self.client.session_transaction() as sess:
+            token=sess["csrf_token"]
+        self.assertEqual(self.client.get("/api/session").status_code,401)
+        with self.client.session_transaction() as sess:
+            self.assertEqual(sess["csrf_token"],token)
+        self.assertEqual(self.client.post("/login",data={"username":"admin","password":"wrong","csrf_token":token}).status_code,200)
+        self.assertEqual(self.client.get("/api/session").status_code,401)
+        self.assertEqual(self.client.post("/login",data={"username":"admin","password":"test-pass","csrf_token":token}).status_code,302)

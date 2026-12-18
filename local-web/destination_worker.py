@@ -64,7 +64,18 @@ def main():
         if msg is not None:
             # GStreamer error strings can contain credentials. Do not print them.
             if msg.type == Gst.MessageType.ERROR:
-                sys.exit("GStreamer pipeline error (details withheld)")
+                # Fixed category only: neither message nor debug text is safe.
+                # Walk parents so an internal RTSP element is classified as input.
+                categories={"src":"source","output":"output","mux":"mux"}
+                obj=msg.src
+                category="pipeline"
+                while obj is not None:
+                    label=categories.get(obj.get_name())
+                    if label:
+                        category=label
+                        break
+                    obj=obj.get_parent()
+                sys.exit("GStreamer pipeline error: "+category)
             sys.exit("Unexpected EOS")
         now = time.monotonic()
         stats = output.get_property("stats")

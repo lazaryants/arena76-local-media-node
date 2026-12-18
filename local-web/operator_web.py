@@ -116,6 +116,9 @@ class Handler(BaseHTTPRequestHandler):
                         or len(set(req["slots"]))!=len(req["slots"])
                         or (req["action"] in ("enable","disable") and len(req["slots"])!=1)):
                     raise ValueError
+            elif req.get("op")=="diagnostics":
+                if set(req)!={"op","slot"} or type(req["slot"]) is not int or not 1<=req["slot"]<=8:
+                    raise ValueError
             elif isinstance(req.get("op"),str) and req["op"] in ("profile_add","profile_edit","profile_select","profile_delete","profile_read"):
                 op=req["op"]
                 fields={"op","slot"}
