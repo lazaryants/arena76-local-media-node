@@ -8,6 +8,35 @@ let rows=[], available=false, busy=false, polling=false, epoch=0, role="", remot
 const audioLabels={auto:"Auto — исходный звук или тишина",source:"Source — исходный AAC",silent:"Silent — тишина AAC",none:"None — без звука"};
 const names=["Волейбол 1","Волейбол 2","Волейбол 3","Волейбол 4","Волейбол 5","Волейбол 6","Керлинг 1","Керлинг 2"];
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
+
+// Native HTML dialog, styled by the portal rather than the browser's confirm().
+let pendingConfirmation=null;
+function confirmOperation(title,details,label,danger=false){
+    if(pendingConfirmation)return Promise.resolve(false);
+    const dialog=el("dialog",undefined,"operation-confirm");
+    dialog.setAttribute("aria-labelledby","operation-confirm-title");
+    dialog.setAttribute("aria-describedby","operation-confirm-details");
+    const heading=el("h2",title);heading.id="operation-confirm-title";
+    const description=el("p",details);description.id="operation-confirm-details";
+    const actions=el("div",undefined,"operation-confirm-actions");
+    const cancel=el("button","Отмена"),accept=el("button",label,danger?"stop":"primary");
+    cancel.type=accept.type="button";
+    cancel.autofocus=true;
+    actions.append(cancel,accept);dialog.append(heading,description,actions);
+    document.querySelector("main").append(dialog);
+    pendingConfirmation=dialog;
+    return new Promise(resolve=>{
+        function finish(accepted){
+            pendingConfirmation=null;dialog.remove();resolve(accepted);
+        }
+        cancel.onclick=()=>dialog.close("cancel");
+        accept.onclick=()=>dialog.close("accept");
+        dialog.addEventListener("close",()=>finish(dialog.returnValue==="accept"),{once:true});
+        try{dialog.showModal();cancel.focus()}
+        catch(_){finish(false)}
+    });
+}
+
 function message(text,error=false){$("message").textContent=text;$("message").classList.toggle("error",error)}
 function controls(){
     remoteControls();
@@ -172,7 +201,12 @@ function renderProfiles(n,i){
         const actions=el("div",undefined,"profile-actions");
         const edit=el("button","✎");edit.type="button";edit.dataset.read="true";edit.title="Открыть ссылку / редактировать "+p.name;edit.setAttribute("aria-label",edit.title);edit.onclick=()=>n.openForm(p);
         const remove=el("button","×");remove.type="button";remove.title="Удалить "+p.name;remove.setAttribute("aria-label",remove.title);
-        remove.onclick=()=>{if(confirm("Удалить получателя «"+p.name+"»?"))submit({op:"profile_delete",slot:i.slot,id:p.id},"Удаление получателя…")};
+        remove.onclick=async()=>{
+            if(!await confirmOperation("Удалить получателя?","«"+p.name+"» · "+(names[i.camera-1]||i.name),"Удалить",true))return;
+            const current=rows.find(row=>row.slot===i.slot);
+            if(!current?.editable||!current.profiles?.some(profile=>profile.id===p.id&&profile.name===p.name))return;
+            await submit({op:"profile_delete",slot:i.slot,id:p.id},"Удаление получателя…");
+        };
         actions.append(edit,remove);line.append(choose,info,actions);n.profileList.append(line);
     }
 }
@@ -236,8 +270,17 @@ async function action(op,selection=null){
     if(role==="viewer"||!available||busy||remoteBusy)return;
     const slots=selection||[...chosen].sort((a,b)=>a-b);
     if(!slots.length)return;
-    const list=rows.filter(i=>slots.includes(i.slot)).map(i=>(names[i.camera-1]||i.name)+(op==="start"?" → "+(i.profiles?.find(p=>p.id===i.selected_profile)?.name||"Получатель"):"")).join(", ");
-    if(!confirm((op==="start"?"Запустить":"Остановить")+" трансляции: "+list+"?"))return;
+    const starting=op==="start";
+    const targets=()=>rows.filter(i=>slots.includes(i.slot));
+    const snapshot=()=>JSON.stringify(targets().map(i=>[i.slot,i.camera,...(starting?[i.configured,i.selected_profile,i.profiles?.find(p=>p.id===i.selected_profile)?.name]:[])]));
+    if(targets().length!==slots.length||(starting&&targets().some(i=>!i.configured)))return;
+    const original=snapshot(),originalRole=role;
+    const list=targets().map(i=>(names[i.camera-1]||i.name)+(starting?" → "+(i.profiles?.find(p=>p.id===i.selected_profile)?.name||"Получатель"):"")).join("\n");
+    const label=starting?"Запустить":"Остановить";
+    if(!await confirmOperation(label+(slots.length===1?" трансляцию?":" трансляции?"),list,label,!starting))return;
+    if(role!==originalRole||$("broadcastSection").hidden||!available||busy||remoteBusy||snapshot()!==original){
+        message("Состояние изменилось. Проверьте камеры и повторите команду.",true);return;
+    }
     await submit({op,slots},"Команда отправляется…");
 }
 async function submit(payload,text){
@@ -382,7 +425,15 @@ async function remoteRefresh(){
 }
 async function remoteAction(target,action,slots){
     if(role!=="admin"||remoteBusy||busy||!remoteAvailable||!slots.length)return;
-    if(!confirm(action.toUpperCase()+" "+target+" — "+slots.map(i=>names[i-1]).join(", ")+"?"))return;
+    const label={start:"Запустить",stop:"Остановить",enable:"Включить автозапуск",disable:"Отключить автозапуск"}[action];
+    const media=target==="relay"?"Видео RTMP":"JPEG";
+    const auto=action==="enable"||action==="disable";
+    const snapshot=()=>JSON.stringify(remoteRows.filter(i=>slots.includes(i.camera)).map(i=>[i.camera,...(auto?[i[target]?.enabled]:[])]));
+    const original=snapshot();
+    if(!await confirmOperation(label+" — "+media+"?",slots.map(i=>names[i-1]).join("\n"),label,action==="stop"||action==="disable"))return;
+    if(role!=="admin"||remoteBusy||busy||!remoteAvailable||$("remoteSection").hidden||snapshot()!==original){
+        $("remoteMessage").textContent="Состояние изменилось. Проверьте службы и повторите команду.";return;
+    }
     remoteBusy=true;remoteAvailable=false;remoteEpoch++;controls();
     for(const b of $("remoteSection").querySelectorAll("button"))b.disabled=true;
     $("remoteMessage").textContent="Команда отправляется…";
@@ -393,5 +444,5 @@ async function remoteAction(target,action,slots){
     }catch(_){$("remoteMessage").textContent="Результат не подтверждён. Проверьте состояние перед повтором."}
     finally{remoteBusy=false;controls();remoteRefresh()}
 }
-window.addEventListener("hashchange",()=>{updateView();remoteRefresh()});
+window.addEventListener("hashchange",()=>{if(pendingConfirmation?.open)pendingConfirmation.close("cancel");updateView();remoteRefresh()});
 refresh();setInterval(refresh,4000);setInterval(remoteRefresh,4000);
