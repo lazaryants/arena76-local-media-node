@@ -178,3 +178,22 @@ On the installed operator portal, pull the verified working branch and run
 and operator.css with backup and verification; no daemon or relay restart.
 Start/Stop, profile deletion and remote actions use theme-aware HTML dialogs
 with Cancel/Escape. A changed selected recipient cancels a pending start.
+
+## Relay lifecycle correction
+
+A prolonged external RTMP test on 2026-12-18 revealed five process aborts
+across two operator relays. The GStreamer pipeline was still PLAYING when
+Python released its references; abort messages could mask the original failure.
+The worker now logs the same fixed, redacted failure categories before cleanup,
+explicitly transitions to NULL in a finally block, and handles SIGTERM as a
+stop request. The cause of the original stream interruptions is not established;
+this patch does not claim to eliminate network/source/mux errors or all native
+GStreamer failures. Restart-on-failure, timeouts, video/audio pipeline and
+configuration remain unchanged.
+
+Run `sudo bash deploy/update-relay-cleanup.sh` on the matching installed portal.
+It tests lifecycle logic and constructs each actual GStreamer audio variant
+without connecting to any source or receiver, backs up the installed worker
+and replaces only that file. No active service is restarted; the change takes
+effect on the next normal relay start. Repeat the external RTMP endurance test
+and inspect the fixed failure category if a relay restarts.

@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import signal
 from urllib.request import build_opener, ProxyHandler
 import socket
 import sys
@@ -115,55 +116,95 @@ def main():
     # --check constructs the requested branch without any network connection.
     mode = ("source" if requested=="auto" else requested) if check_only else resolve_audio(requested,source)
     pipeline = Gst.parse_launch(pipeline_description(mode))
-    src=pipeline.get_by_name("src")
-    src.set_property("location", "rtsp://127.0.0.1:8554/" + source)
-    src.connect("select-stream",select_stream,mode)
-    output = pipeline.get_by_name("output")
-    # Explicit validation, never disable certificate checks for RTMPS.
-    output.set_property("tls-validation-flags", Gio.TlsCertificateFlags.VALIDATE_ALL)
-    output.set_property("location", config["url"])
-    if "--check" in sys.argv:
-        print(f"Slot {slot}: pipeline validated ({source})", flush=True)
-        return
-    print(f"Slot {slot}: starting relay from {source}", flush=True)
-    print(f"Slot {slot}: audio mode={mode}",flush=True)
-    bus = pipeline.get_bus()
-    if pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
-        sys.exit("Pipeline startup failed")
-    last_bytes = 0
-    last_progress = time.monotonic()
-    last_report = last_progress
-    while True:
-        msg = bus.timed_pop_filtered(Gst.SECOND, Gst.MessageType.ERROR | Gst.MessageType.EOS)
-        if msg is not None:
-            # GStreamer error strings can contain credentials. Do not print them.
-            if msg.type == Gst.MessageType.ERROR:
-                # Fixed category only: neither message nor debug text is safe.
-                # Walk parents so an internal RTSP element is classified as input.
-                categories={"src":"source","output":"output","mux":"mux"}
-                obj=msg.src
-                category="pipeline"
-                while obj is not None:
-                    label=categories.get(obj.get_name())
-                    if label:
-                        category=label
-                        break
-                    obj=obj.get_parent()
-                sys.exit("GStreamer pipeline error: "+category)
-            sys.exit("Unexpected EOS")
-        now = time.monotonic()
-        stats = output.get_property("stats")
-        value = stats.get_value("out-bytes-total") if stats is not None else None
-        sent = int(value or 0)
-        if sent > last_bytes:
-            last_progress = now
-            last_bytes = sent
-            notify("WATCHDOG=1")
-        if now - last_progress > 30:
-            sys.exit("RTMP send-progress timeout")
-        if now - last_report >= 10:
-            print(f"Slot {slot}: RTMP out bytes={sent}", flush=True)
-            last_report = now
+    run_pipeline(Gst,Gio,pipeline,slot,source,config["url"],mode,check_only)
+
+
+def relay_failure(reason):
+    # Write the fixed reason while the pipeline is still alive. SystemExit
+    # with a string would otherwise print only after stack unwinding.
+    print(reason,file=sys.stderr,flush=True)
+    raise SystemExit(1)
+
+
+def run_pipeline(Gst,Gio,pipeline,slot,source,url,mode,check_only=False):
+    """Keep the pipeline alive until it has explicitly been set to NULL."""
+    stopping=False
+
+    def stop_requested(_signum,_frame):
+        nonlocal stopping
+        stopping=True
+
+    previous=signal.signal(signal.SIGTERM,stop_requested)
+    try:
+        src=pipeline.get_by_name("src")
+        src.set_property("location","rtsp://127.0.0.1:8554/"+source)
+        src.connect("select-stream",select_stream,mode)
+        output=pipeline.get_by_name("output")
+        output.set_property("tls-validation-flags",Gio.TlsCertificateFlags.VALIDATE_ALL)
+        output.set_property("location",url)
+        if check_only:
+            print(f"Slot {slot}: pipeline validated ({source})",flush=True)
+            return
+        if stopping:
+            return
+        print(f"Slot {slot}: starting relay from {source}",flush=True)
+        print(f"Slot {slot}: audio mode={mode}",flush=True)
+        bus=pipeline.get_bus()
+        if pipeline.set_state(Gst.State.PLAYING)==Gst.StateChangeReturn.FAILURE:
+            if stopping:
+                return
+            relay_failure("Pipeline startup failed")
+        last_bytes=0
+        last_progress=time.monotonic()
+        last_report=last_progress
+        while not stopping:
+            msg=bus.timed_pop_filtered(Gst.SECOND,Gst.MessageType.ERROR|Gst.MessageType.EOS)
+            if stopping:
+                break
+            if msg is not None:
+                if msg.type==Gst.MessageType.ERROR:
+                    # Log only a fixed category, never the raw error/debug text.
+                    categories={"src":"source","output":"output","mux":"mux"}
+                    obj=msg.src
+                    category="pipeline"
+                    while obj is not None:
+                        label=categories.get(obj.get_name())
+                        if label:
+                            category=label
+                            break
+                        obj=obj.get_parent()
+                    relay_failure("GStreamer pipeline error: "+category)
+                relay_failure("Unexpected EOS")
+            now=time.monotonic()
+            stats=output.get_property("stats")
+            value=stats.get_value("out-bytes-total") if stats is not None else None
+            sent=int(value or 0)
+            if sent>last_bytes:
+                last_progress=now
+                last_bytes=sent
+                notify("WATCHDOG=1")
+            if now-last_progress>30:
+                relay_failure("RTMP send-progress timeout")
+            if now-last_report>=10:
+                print(f"Slot {slot}: RTMP out bytes={sent}",flush=True)
+                last_report=now
+    except Exception as exc:
+        # Log the type before cleanup; exception text may contain credentials.
+        relay_failure("Relay failure: "+type(exc).__name__)
+    finally:
+        try:
+            # Stop the streaming threads before Python drops Gst references.
+            result=pipeline.set_state(Gst.State.NULL)
+            if result!=Gst.StateChangeReturn.SUCCESS:
+                raise RuntimeError("NULL transition did not complete")
+            if not check_only:
+                print("Relay pipeline set to NULL",flush=True)
+        except Exception:
+            # Do not replace the original logged diagnostic (or expose exception text).
+            print("Relay cleanup failed",file=sys.stderr,flush=True)
+            raise SystemExit(1) from None
+        finally:
+            signal.signal(signal.SIGTERM,previous)
 
 
 if __name__ == "__main__":
