@@ -55,3 +55,15 @@ camera; selection does not start a stream. Stop before editing, selecting
 or deleting. Deleting the selected entry clears selection; other entries
 remain saved. Full URLs are never returned by the API. Existing separate
 admin destinations and Arena76 Remote are independent and unchanged.
+
+## Standard HTTPS and saved URL access
+Run tests, then deploy/update-portal-443.sh on the installed session portal.
+The script checks that port 443 is free and identifies the existing HTTP
+monitor nginx site, tests the new standard port before redirecting 80 and
+8443, and backs up configuration. Existing TLS certificate and accounts
+are preserved. Browser localStorage preferences are per origin and may
+need to be set again. Publish URLs are visible in add/edit forms; an explicit
+CSRF-protected profile_read request returns a single saved URL only to
+authorized camera users. The periodic status list still omits URL secrets.
+The old 8089 service is disabled only if no independent admin destinations
+exist and their units are stopped and disabled; no config is deleted.

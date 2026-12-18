@@ -24,9 +24,10 @@ function controls(){
         const locked=disabled||!i?.editable;
         node.edit.disabled=locked||(i?.profiles?.length??0)>=16;
         node.save.disabled=locked;
-        node.url.disabled=locked;
-        node.profileName.disabled=locked;
-        for(const b of node.profileList.querySelectorAll("button,input"))b.disabled=locked||b.dataset.selected==="true";
+        node.url.readOnly=locked||node.loadingProfile;
+        node.profileName.readOnly=locked||node.loadingProfile;
+        node.save.disabled=locked||node.loadingProfile;
+        for(const b of node.profileList.querySelectorAll("button,input"))b.disabled=b.dataset.read==="true"?disabled:locked||b.dataset.selected==="true";
         node.start.disabled=disabled||!i?.configured||!["inactive","failed"].includes(i?.state);
         node.stop.disabled=disabled||!["active","activating","reloading"].includes(i?.state);
     }
@@ -40,27 +41,46 @@ function create(item){
     edit.type="button";
     const profileList=el("div",undefined,"profile-list");
     const form=el("form",undefined,"url-editor");form.hidden=true;form.autocomplete="off";
-    const hint=el("small","Полный RTMP/RTMPS URL с ключом. Сохранённый ключ не показывается.");
+    const hint=el("small","Полная ссылка RTMP/RTMPS с ключом. Не передавайте её посторонним.");
     const profileName=el("input");profileName.type="text";profileName.maxLength=64;profileName.required=true;profileName.placeholder="Название (VK, YouTube…)";profileName.setAttribute("aria-label","Название получателя");
-    const url=el("input");url.type="password";url.maxLength=2048;url.autocomplete="new-password";url.placeholder="rtmp(s)://…";url.spellcheck=false;url.setAttribute("aria-label","Полная ссылка вещания");
+    const url=el("input");url.type="text";url.maxLength=2048;url.autocomplete="off";url.autocapitalize="off";url.placeholder="rtmp(s)://…";url.spellcheck=false;url.setAttribute("aria-label","Полная ссылка вещания");
     const buttons=el("div",undefined,"url-actions");
     const save=el("button","Сохранить");save.type="submit";
     const cancel=el("button","Отмена");cancel.type="button";
     buttons.append(save,cancel);form.append(profileName,hint,url,buttons);
-    let editing=null;
-    function openForm(profile=null){
+    let editing=null, formEpoch=0;
+    async function openForm(profile=null){
+        if(!available||busy||remoteBusy)return;
+        const n=nodes.get(item.slot), seq=++formEpoch;
         editing=profile?.id??null;
         form.hidden=false;profileName.value=profile?.name??"";url.value="";
-        url.required=!profile;
-        url.placeholder=profile?"Пусто — оставить прежний URL":"rtmp(s)://…";
-        profileName.focus();
+        url.required=true;
+        url.placeholder=profile?"Загрузка ссылки…":"rtmp(s)://…";
+        n.loadingProfile=!!profile;controls();
+        if(!profile){profileName.focus();return;}
+        try{
+            const r=await window.arenaApi("/api/operator",{method:"POST",headers:{"Content-Type":"application/json","X-Arena-Action":"1"},body:JSON.stringify({op:"profile_read",slot:item.slot,id:profile.id}),cache:"no-store",signal:AbortSignal.timeout(15000)});
+            const d=await r.json();
+            if(seq!==formEpoch)return;
+            if(!r.ok||!d.ok||typeof d.profile?.url!=="string"||d.profile.id!==profile.id)throw Error();
+            profileName.value=d.profile.name;
+            url.value=d.profile.url;
+            url.placeholder="rtmp(s)://…";
+            url.focus();
+        }catch(_){
+            if(seq!==formEpoch)return;
+            form.hidden=true;url.value="";editing=null;
+            message("Не удалось открыть сохранённую ссылку.",true);
+        }finally{
+            if(seq===formEpoch){n.loadingProfile=false;controls();}
+        }
     }
     edit.addEventListener("click",()=>openForm());
-    cancel.addEventListener("click",()=>{form.hidden=true;url.value="";editing=null});
+    cancel.addEventListener("click",()=>{++formEpoch;nodes.get(item.slot).loadingProfile=false;form.hidden=true;url.value="";editing=null;controls()});
     form.addEventListener("submit",async event=>{
         event.preventDefault();
         const value=url.value.trim(),name=profileName.value.trim();
-        if(!name||(!editing&&!value)||!available||busy||remoteBusy)return;
+        if(!name||!value||!available||busy||remoteBusy||nodes.get(item.slot).loadingProfile||!rows.find(i=>i.slot===item.slot)?.editable)return;
         const payload={op:editing?"profile_edit":"profile_add",slot:item.slot,name,url:value};
         if(editing)payload.id=editing;
         if(await submit(payload,"Сохранение получателя…")){
@@ -75,7 +95,7 @@ function create(item){
     individual.append(start,stop);
     detail.append(status,rate,camera,configured,profileList,edit,form,individual);card.append(label,image,detail);
     check.addEventListener("change",()=>{if(check.checked)chosen.add(item.slot);else chosen.delete(item.slot);controls()});
-    $("cards").append(card);return {card,check,title,image,status,rate,camera,configured,edit,save,url,form,profileName,profileList,openForm,start,stop,lastImage:0,profileSignature:null};
+    $("cards").append(card);return {card,check,title,image,status,rate,camera,configured,edit,save,url,form,profileName,profileList,openForm,start,stop,lastImage:0,profileSignature:null,loadingProfile:false};
 }
 function renderProfiles(n,i){
     const profiles=Array.isArray(i.profiles)?i.profiles:[];
@@ -94,7 +114,7 @@ function renderProfiles(n,i){
         const info=el("div",undefined,"profile-info");
         info.append(el("strong",p.name),el("small",p.host||"RTMP"));
         const actions=el("div",undefined,"profile-actions");
-        const edit=el("button","✎");edit.type="button";edit.title="Редактировать "+p.name;edit.setAttribute("aria-label",edit.title);edit.onclick=()=>n.openForm(p);
+        const edit=el("button","✎");edit.type="button";edit.dataset.read="true";edit.title="Открыть ссылку / редактировать "+p.name;edit.setAttribute("aria-label",edit.title);edit.onclick=()=>n.openForm(p);
         const remove=el("button","×");remove.type="button";remove.title="Удалить "+p.name;remove.setAttribute("aria-label",remove.title);
         remove.onclick=()=>{if(confirm("Удалить получателя «"+p.name+"»?"))submit({op:"profile_delete",slot:i.slot,id:p.id},"Удаление получателя…")};
         actions.append(edit,remove);line.append(choose,info,actions);n.profileList.append(line);

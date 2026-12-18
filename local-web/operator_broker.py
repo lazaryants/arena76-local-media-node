@@ -85,7 +85,8 @@ MAX_PROFILES=16
 PROFILE_OPS={"profile_add":{"op","slot","name","url"},
              "profile_edit":{"op","slot","id","name","url"},
              "profile_select":{"op","slot","id"},
-             "profile_delete":{"op","slot","id"}}
+             "profile_delete":{"op","slot","id"},
+             "profile_read":{"op","slot","id"}}
 
 
 def profile_path(slot):
@@ -137,6 +138,12 @@ def profile_action(req,allowed):
     service=unit(slot)
     if slot not in allowed:
         raise admin.Rejected("Camera not permitted")
+    if op=="profile_read":
+        items,_=profiles(slot,configs().get(slot))
+        item=next((i for i in items if i["id"]==req["id"]),None)
+        if item is None:
+            raise admin.Rejected("Saved destination no longer exists")
+        return {"ok":True,"profile":item}
     info=states([slot]).get(service,{})
     if not admin.quiet(info) or info.get("UnitFileState") not in ("disabled","static"):
         raise admin.Rejected("Stop the camera stream before changing destinations")

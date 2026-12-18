@@ -9,7 +9,8 @@ from http.server import BaseHTTPRequestHandler
 from urllib.request import build_opener, ProxyHandler
 
 SOCKET = "/run/arena76-operator/api.sock"
-ORIGINS = {"https://studio.arena76.top:8443", "https://192.168.1.205:8443"}
+ORIGINS = {"https://studio.arena76.top", "https://192.168.1.205",
+           "https://studio.arena76.top:8443", "https://192.168.1.205:8443"}
 BROKER = "/usr/local/lib/arena76-destination/operator_broker.py"
 ROLES = {"volleyball": frozenset(range(1,7)), "curling": frozenset((7,8)), "admin": frozenset(range(1,9))}
 
@@ -115,10 +116,10 @@ class Handler(BaseHTTPRequestHandler):
                         or len(set(req["slots"]))!=len(req["slots"])
                         or (req["action"] in ("enable","disable") and len(req["slots"])!=1)):
                     raise ValueError
-            elif isinstance(req.get("op"),str) and req["op"] in ("profile_add","profile_edit","profile_select","profile_delete"):
+            elif isinstance(req.get("op"),str) and req["op"] in ("profile_add","profile_edit","profile_select","profile_delete","profile_read"):
                 op=req["op"]
                 fields={"op","slot"}
-                if op in ("profile_edit","profile_select","profile_delete"):
+                if op in ("profile_edit","profile_select","profile_delete","profile_read"):
                     fields.add("id")
                 if op in ("profile_add","profile_edit"):
                     fields.update(("name","url"))

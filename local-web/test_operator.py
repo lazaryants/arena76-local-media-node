@@ -128,6 +128,10 @@ class OperatorTests(unittest.TestCase):
                     self.assertEqual(post(headers,{**saved,"slot":7}),403)
                     self.assertEqual(post(headers,saved),202)
                     broker.assert_called_with({**saved,"role":"volleyball"})
+                    read={"op":"profile_read","slot":1,"id":"current"}
+                    self.assertEqual(post(headers,{**read,"slot":7}),403)
+                    self.assertEqual(post({**headers,"Origin":"https://studio.arena76.top"},read),202)
+                    broker.assert_called_with({**read,"role":"volleyball"})
             finally:
                 httpd.shutdown()
                 thread.join(timeout=3)
@@ -244,3 +248,16 @@ class OperatorTests(unittest.TestCase):
             with self.assertRaises(ob.admin.Rejected):
                 ob.dispatch(req)
             self.assertEqual(len(ob.profiles(1,ob.configs()[1])[0]),1)
+
+    def test_profile_read_is_scoped_and_never_starts_stream(self):
+        ob.save(1,self.config)
+        req={"op":"profile_read","slot":1,"id":"current"}
+        with patch.object(ob,"states") as states,patch.object(ob.admin,"run") as run:
+            self.assertEqual(ob.dispatch({**req,"role":"volleyball"})["profile"]["url"],self.config["url"])
+            self.assertEqual(ob.dispatch({**req,"role":"admin"})["profile"]["url"],self.config["url"])
+            with self.assertRaises(ob.admin.Rejected):
+                ob.dispatch({**req,"role":"curling"})
+            with self.assertRaises(ob.admin.Rejected):
+                ob.dispatch({**req,"role":"volleyball","id":"missing"})
+            states.assert_not_called()
+            run.assert_not_called()
