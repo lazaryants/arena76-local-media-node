@@ -11,7 +11,8 @@ from audit_events import control_event
 
 SOCKET = "/run/arena76-operator/api.sock"
 ORIGINS = {"https://studio.arena76.top", "https://192.168.1.205",
-           "https://studio.arena76.top:8443", "https://192.168.1.205:8443"}
+           "https://studio.arena76.top:8443", "https://192.168.1.205:8443",
+           "https://lstudio.arena76.top", "https://vstudio.arena76.top"}
 BROKER = "/usr/local/lib/arena76-destination/operator_broker.py"
 ROLES = {"volleyball": frozenset(range(1,7)), "curling": frozenset((7,8)), "admin": frozenset(range(1,9)), "viewer": frozenset(range(1,9))}
 
@@ -201,3 +202,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

@@ -136,6 +136,14 @@ class OperatorTests(unittest.TestCase):
                     self.assertEqual(post(headers,{**read,"slot":7}),403)
                     self.assertEqual(post({**headers,"Origin":"https://studio.arena76.top"},read),202)
                     broker.assert_called_with({**read,"role":"volleyball"})
+                    for origin in ("https://lstudio.arena76.top","https://vstudio.arena76.top"):
+                        self.assertEqual(post({**headers,"Origin":origin},read),202)
+                        broker.assert_called_with({**read,"role":"volleyball"})
+                        self.assertEqual(post({**headers,"Origin":origin,"X-Arena-Operator":"viewer"},read),403)
+                        self.assertEqual(post({**headers,"Origin":origin,"Sec-Fetch-Site":"cross-site"},read),403)
+                    for origin in ("http://lstudio.arena76.top","https://lstudio.arena76.top.evil.invalid",
+                                   "https://vstudio.arena76.top:8443"):
+                        self.assertEqual(post({**headers,"Origin":origin},read),403)
             finally:
                 httpd.shutdown()
                 thread.join(timeout=3)
@@ -451,3 +459,4 @@ class OperatorTests(unittest.TestCase):
             read.assert_not_called()
             self.assertEqual(ob.dispatch({"op":"audit_list","role":"admin"})["events"],[])
             read.assert_called_once_with()
+

@@ -197,3 +197,30 @@ without connecting to any source or receiver, backs up the installed worker
 and replaces only that file. No active service is restarted; the change takes
 effect on the next normal relay start. Repeat the external RTMP endurance test
 and inspect the fixed failure category if a relay restarts.
+
+
+## Optional public portal hostnames (Arena76)
+
+The default deployment remains LAN-only. For the Arena76 dual-provider setup,
+opt in to `deploy/enable-public-portal.sh` after obtaining a trusted certificate
+named `arena76-studio` for exactly the required hostnames:
+`studio.arena76.top`, `lstudio.arena76.top`, `vstudio.arena76.top`. The latter
+two are explicitly available over public HTTPS after separately configuring
+the relevant router. The former, and direct IP access with the existing
+private CA, retain the LAN ACL. The public names use identical auth_request,
+CSRF, role/scope and rate-limit rules; viewer remains passwordless and
+therefore the eight camera previews and HLS are intentionally public after
+viewer login. Confirm site privacy and upstream capacity before forwarding.
+Never expose the internal broker, MediaMTX API, RTSP/HLS backend or monitoring
+backend ports. Forward only TCP 80/443 when ready. HTTP redirects to HTTPS;
+unknown hosts are not served by the portal's HTTPS virtual hosts.
+
+The installer compares the installed files to the tested LAN release, backs
+up existing configs and restarts only the restricted operator API and reloads
+nginx. It checks TLS, redirects, and anonymous denial locally; it does not
+modify router configuration, DNS, credentials, or running media services.
+Run the full unit suite before deploying and verify observer and authenticated
+operators in a browser before opening firewall ports. Manual DNS-01 Certbot
+certificates need manual renewal or an authenticated DNS API hook, followed
+by nginx reload. Do not rerun historical portal migrations over the generated
+public configuration. Future updates must preserve this explicit opt-in.
