@@ -10,6 +10,7 @@ LIB=/usr/local/lib/arena76-destination
 STATIC=/usr/local/share/arena76-operator
 SITE=/etc/nginx/sites-available/arena76-operator
 AS=arena76-portal-auth.service
+UNIT=/etc/systemd/system/arena76-portal-auth.service
 OS=arena76-operator.service
 BASE=ef4c56e1a56319b96685283a671f6dd61e1ebcdd
 systemctl is-active --quiet "$AS"
@@ -26,16 +27,48 @@ done
 for p in "$AUTH/audit_events.py" "$WEB/audit_events.py" "$LIB/audit_events.py" "$STATIC/audit.html" "$STATIC/audit.js" "$STATIC/audit.css"; do
     if test -e "$p" || test -L "$p"; then echo "Existing path: $p"; exit 1; fi
 done
+# Gunicorn 25.1.0 may hang before spawning a worker when its optional
+# control socket cannot be created in the read-only service filesystem.
+# Keep the systemd sandbox; disable only the unused Gunicorn control socket.
+if ! /usr/bin/gunicorn --help | grep -- '--no-control-socket' >/dev/null; then
+    echo "Installed Gunicorn does not expose --no-control-socket; review before migration."
+    exit 1
+fi
+if ! git -C "$REPO" show "$BASE:local-web/deploy/arena76-portal-auth.service" | cmp -s - "$UNIT" &&
+   ! cmp -s "$SRC/deploy/arena76-portal-auth.service" "$UNIT"; then
+    echo "Unexpected installed auth unit. No changes made."
+    exit 1
+fi
 nginx -t
 BACKUP=$(mktemp -d /root/arena76-audit-XXXXXXXX)
 cp -a "$AUTH/portal_auth.py" "$WEB/operator_web.py" "$LIB/operator_broker.py" "$STATIC/portal-session.js" "$BACKUP/"
 cp -a "$SITE" "$BACKUP/site"
+cp -a "$UNIT" "$BACKUP/arena76-portal-auth.service"
 echo "Backup: $BACKUP"
 replace(){
     local src=$1 dest=$2 mode=$3 tmp
     tmp=$(mktemp "$(dirname "$dest")/.arena-update-XXXXXXXX")
     install -o root -g root -m "$mode" "$src" "$tmp"
     mv -fT "$tmp" "$dest"
+}
+wait_ready(){
+    # The listening socket alone does not establish worker readiness.
+    local a b
+    for i in $(seq 1 20); do
+        a=$(runuser -u www-data -- curl --unix-socket /run/arena76-portal-auth/auth.sock \
+            --max-time 2 -s -o /dev/null -w '%{http_code}' http://localhost/api/session) || a=000
+        b=$(runuser -u www-data -- curl --unix-socket /run/arena76-operator/api.sock \
+            --max-time 2 -s -o /dev/null -w '%{http_code}' http://localhost/api/operator) || b=000
+        if test "$a" = 401 && { test "$b" = 401 || test "$b" = 403; }; then
+            echo "Auth and operator sockets respond: $a / $b"
+            return 0
+        fi
+        echo "Waiting for API workers: auth=$a operator=$b"
+        sleep 1
+    done
+    echo "API worker readiness failed"
+    journalctl -u "$AS" -n 20 --no-pager
+    return 1
 }
 rollback(){
     local rc=$? line=$1
@@ -48,11 +81,16 @@ rollback(){
     replace "$BACKUP/portal-session.js" "$STATIC/portal-session.js" 0644
     replace "$BACKUP/site" "$SITE" 0644
     rm -f "$AUTH/audit_events.py" "$WEB/audit_events.py" "$LIB/audit_events.py" "$STATIC/audit.html" "$STATIC/audit.js" "$STATIC/audit.css"
+    # Keep the independent Gunicorn correction, even on Audit rollback.
+    systemctl daemon-reload
     systemctl restart "$AS" "$OS"
+    wait_ready || echo "Previous portal readiness not confirmed; inspect auth journal."
     nginx -t && systemctl reload nginx
     exit "$rc"
 }
 trap 'rollback "$LINENO"' ERR
+replace "$SRC/deploy/arena76-portal-auth.service" "$UNIT" 0644
+systemctl daemon-reload
 for dir in "$AUTH" "$WEB" "$LIB"; do
     replace "$SRC/audit_events.py" "$dir/audit_events.py" 0644
 done
@@ -65,16 +103,13 @@ done
 replace "$SRC/deploy/arena76-portal-443.nginx" "$SITE" 0644
 nginx -t
 systemctl restart "$AS" "$OS"
-for i in $(seq 1 15); do
-    if test -S /run/arena76-portal-auth/auth.sock && test -S /run/arena76-operator/api.sock; then break; fi
-    sleep 1
-done
+wait_ready
 systemctl reload nginx
 python3 - "$SRC" <<'PY'
 import json,secrets,ssl,sys,time
 from pathlib import Path
 from urllib.request import build_opener,ProxyHandler,HTTPSHandler,HTTPCookieProcessor,Request
-from urllib.error import HTTPError
+from urllib.error import HTTPError,URLError
 from urllib.parse import urlencode
 from http.cookiejar import CookieJar
 from html.parser import HTMLParser
@@ -108,6 +143,11 @@ def call(path,scope=None):
                 time.sleep(1)
                 continue
             return code,b""
+        except (TimeoutError,URLError,ConnectionError) as exc:
+            print(path,"transport error",type(exc).__name__,f"attempt {attempt+1}/5",flush=True)
+            if attempt==4:
+                raise
+            time.sleep(1)
 for _ in range(12):
     code,_=call("/audit","admin")
     if code==200: break
@@ -145,4 +185,4 @@ assert all(set(e)<={"time","action","scope","actor","status","slots","target","c
 print("admin Audit HTTP 200; observer login recorded",flush=True)
 PY
 trap - ERR
-echo "Audit installed. No media services restarted."
+echo "Audit installed. Gunicorn control socket disabled. No media services restarted."

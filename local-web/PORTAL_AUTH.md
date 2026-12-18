@@ -155,3 +155,14 @@ is included. Read-only polling is not logged. Accepted means a command was
 accepted, not that video delivery was confirmed. History is subject to
 journald retention and is not a tamper-proof compliance log. The installer
 checks an actual observer login event, without touching media.
+
+### Gunicorn 25.1.0 readiness fix
+The Ubuntu 26.04 host runs Gunicorn 25.1.0, where optional control socket
+startup may fail under ProtectSystem=strict and intermittently prevent
+worker startup (upstream discussion #3509). The unit uses --no-control-socket;
+the HTTP Unix socket and sandbox are unchanged. The Audit migration checks
+real HTTP responses from both Unix sockets before reloading nginx, and
+retries transport failures on read-only HTTPS probes. The corrected unit
+is intentionally retained if Audit code rolls back. The previous unit is
+in the backup. The migration checks support for the option before changes;
+older Gunicorn versions need a compatible unit for fresh installs.
