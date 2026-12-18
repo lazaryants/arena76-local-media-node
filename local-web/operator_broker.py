@@ -418,6 +418,14 @@ def applied_bitrates(info):
     return result
 
 
+def encoder_can_apply(info):
+    # systemctl show suppresses empty properties unless --all is used.
+    # A unit with no job may therefore have no Job key, an empty one, or 0.
+    return (info.get("ActiveState")=="active"
+            and info.get("SubState")=="running"
+            and info.get("Job","") in ("","0"))
+
+
 def encoding_action(req,role):
     if role!="admin":
         raise admin.Rejected("Administrator required")
@@ -428,7 +436,8 @@ def encoding_action(req,role):
         applied=applied_bitrates(info)
         return {"ok":True,"items":[{"camera":i,"name":name,"bitrate":configured[str(i)],
                 "applied":applied.get(i),"state":info.get(encoder_unit(i),{}).get("ActiveState","unknown"),
-                "substate":info.get(encoder_unit(i),{}).get("SubState","unknown")}
+                "substate":info.get(encoder_unit(i),{}).get("SubState","unknown"),
+                "can_apply":encoder_can_apply(info.get(encoder_unit(i),{}))}
                 for i,name in NAMES.items()]}
     if op=="encoding_save" and set(req)=={"op","slots","bitrate"}:
         slots=selected_slots(req["slots"])
@@ -443,10 +452,13 @@ def encoding_action(req,role):
         name=encoder_unit(req["slot"])
         read_bitrates()
         info=encoder_states().get(name,{})
-        if info.get("ActiveState")!="active" or info.get("SubState")!="running" or info.get("Job")!="0":
-            raise admin.Rejected("Encoder not running or busy")
-        # Only one fixed unit per explicit confirmation. Never start a stopped encoder.
-        admin.run("--no-block","try-restart",name)
+        if not encoder_can_apply(info):
+            if info.get("ActiveState")!="active" or info.get("SubState")!="running":
+                raise admin.Rejected("Encoder is not running")
+            raise admin.Rejected("Encoder has a pending systemd job")
+        # Never replace a conflicting job queued between the check and request.
+        # Only one fixed unit per explicit confirmation; never start a stopped encoder.
+        admin.run("--no-block","--job-mode=fail","try-restart",name)
         return {"ok":True}
     raise admin.Rejected("Invalid encoding operation")
 

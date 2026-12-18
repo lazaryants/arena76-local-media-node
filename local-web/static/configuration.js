@@ -17,7 +17,7 @@ function controls(){
     for(const i of items){
         const n=nodes.get(i.camera);
         n.rate.disabled=busy||!ready;n.save.disabled=busy||!ready;
-        n.apply.disabled=busy||!ready||i.state!=="active"||i.substate!=="running";
+        n.apply.disabled=busy||!ready||i.can_apply!==true;
     }
 }
 function render(data){
@@ -35,7 +35,7 @@ function render(data){
             n={rate,status,applied,save,apply};nodes.set(i.camera,n);
         }
         n.rate.value=String(i.bitrate);
-        n.status.textContent="Энкодер: "+i.state+" / "+i.substate;
+        n.status.textContent="Энкодер: "+i.state+" / "+i.substate+(i.state==="active"&&i.substate==="running"&&i.can_apply===false?" · ожидает завершения задания":"");
         n.applied.textContent=i.applied==null?"Активный битрейт: не подтверждён журналом":"Битрейт при запуске: "+(i.applied/1000).toFixed(1)+" Мбит/с"+(i.applied!==i.bitrate?" · ожидает применения":"");
         n.applied.className=i.applied===i.bitrate?"encoding-applied":"encoding-pending";
     }

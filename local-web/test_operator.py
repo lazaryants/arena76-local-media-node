@@ -378,7 +378,7 @@ class OperatorTests(unittest.TestCase):
                     ob.dispatch(bad)
             run.assert_not_called()
             ob.dispatch(req)
-            run.assert_called_once_with("--no-block","try-restart",name)
+            run.assert_called_once_with("--no-block","--job-mode=fail","try-restart",name)
 
     def test_encoding_applied_marker_matches_running_invocation(self):
         import json
@@ -393,3 +393,23 @@ class OperatorTests(unittest.TestCase):
             run.return_value.returncode=0
             run.return_value.stdout=raw
             self.assertEqual(ob.applied_bitrates(info),{1:4500})
+
+    def test_encoding_accepts_missing_or_empty_job_but_rejects_pending(self):
+        path=ob.ROOT/"bitrates.json"
+        path.write_text(__import__("json").dumps({str(i):4500 for i in range(1,9)}))
+        name=ob.encoder_unit(7)
+        req={"op":"encoding_apply","slot":7,"confirm":True,"role":"admin"}
+        idle={"ActiveState":"active","SubState":"running"}
+        with patch.object(ob,"ENCODING",path),patch.object(ob,"encoder_states") as states,patch.object(ob.admin,"run") as run,patch.object(ob,"applied_bitrates",return_value={}):
+            for state in (idle,{**idle,"Job":""},{**idle,"Job":"0"}):
+                states.return_value={name:state}
+                self.assertTrue(ob.dispatch({"op":"encoding_list","role":"admin"})["items"][6]["can_apply"])
+                ob.dispatch(req)
+                run.assert_called_once_with("--no-block","--job-mode=fail","try-restart",name)
+                run.reset_mock()
+            for state in ({**idle,"Job":"42"},{**idle,"ActiveState":"activating"},{**idle,"SubState":"dead"},{}):
+                states.return_value={name:state}
+                self.assertFalse(ob.dispatch({"op":"encoding_list","role":"admin"})["items"][6]["can_apply"])
+                with self.assertRaises(ob.admin.Rejected):
+                    ob.dispatch(req)
+                run.assert_not_called()

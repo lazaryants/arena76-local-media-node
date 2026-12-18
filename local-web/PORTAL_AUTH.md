@@ -118,3 +118,10 @@ network overhead are not included in the estimate. Cameras and NVR
 configuration are untouched. Installer refuses unreviewed local worker
 differences. It tests pipeline construction and roles without restarting
 media. Audio mode remains unchanged in this update.
+
+### Apply readiness correction
+On the installed Configuration portal run tests then deploy/fix-encoding-apply.sh.
+A missing or empty systemctl Job property is treated like Job=0, but a
+nonempty nonzero job is rejected. The UI uses the same server-side readiness
+flag. try-restart uses --job-mode=fail to avoid replacing conflicting jobs.
+The patch verifies status through the broker without applying any settings.
