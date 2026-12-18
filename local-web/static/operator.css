@@ -72,3 +72,5 @@
 
 .operator-portal .diagnostic-panel{display:grid;gap:5px;border:1px solid var(--border);border-radius:7px;padding:9px;max-height:260px;overflow:auto;overflow-wrap:anywhere}
 .operator-portal .diagnostic-panel[hidden],.operator-portal.viewer-mode .diagnostic-panel,.operator-portal.viewer-mode .diagnostic-toggle{display:none!important}
+
+.operator-portal .url-editor .audio-label{display:grid;gap:5px;font-size:12px;margin:4px 0}.operator-portal .url-editor select{width:100%;min-width:0;box-sizing:border-box;background:var(--surface-soft);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:8px}.operator-portal .profile-info small{display:block}

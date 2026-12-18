@@ -145,6 +145,10 @@ class Handler(BaseHTTPRequestHandler):
                     fields.add("id")
                 if op in ("profile_add","profile_edit"):
                     fields.update(("name","url"))
+                if "audio_mode" in req and op in ("profile_add","profile_edit"):
+                    fields.add("audio_mode")
+                    if not isinstance(req["audio_mode"],str) or req["audio_mode"] not in ("auto","source","silent","none"):
+                        raise ValueError
                 if set(req)!=fields or type(req["slot"]) is not int or not 1<=req["slot"]<=8:
                     raise ValueError
                 if "id" in fields and (not isinstance(req["id"],str) or not re.fullmatch(r"current|[0-9a-f]{32}",req["id"])):

@@ -125,3 +125,19 @@ A missing or empty systemctl Job property is treated like Job=0, but a
 nonempty nonzero job is rejected. The UI uses the same server-side readiness
 flag. try-restart uses --job-mode=fail to avoid replacing conflicting jobs.
 The patch verifies status through the broker without applying any settings.
+
+## Restream audio modes
+On the installed Configuration portal run tests then deploy/update-portal-audio.sh.
+Each saved destination may have audio_mode auto, source, silent, none.
+Legacy records without a mode retain Source; new forms default to Auto.
+Selection copies the mode into the existing runtime credential. Stop a relay
+before editing the mode. Auto checks the local MediaMTX H.264 path metadata
+on each startup and selects original AAC if present, otherwise synthesizes
+silent stereo AAC at 48 kHz (encoder target 128 kbps). Unavailable metadata
+is not interpreted as absence of audio. Source requires AAC; Silent and
+None skip the original audio stream. No video transcoding. Audio is chosen
+on startup, not switched dynamically during a running relay. The installer
+checks the AAC encoder, creates a short silent AAC stream to fakesink and
+constructs all three pipeline variants before installing; no encoder or
+relay restart, no change to legacy remote relays or camera configurations.
+External RTMP and audio/video synchronization require a real stream test.

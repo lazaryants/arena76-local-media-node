@@ -15,7 +15,7 @@ from pathlib import Path
 if __name__ == "__main__":
     sys.path.insert(0, "/usr/local/lib/arena76-destination")
 import destination_admin as admin
-from destinations import validate, read_config, public_config
+from destinations import AUDIO_MODES, validate, read_config, public_config
 
 ROOT = Path("/etc/arena76/operator-streams")
 ENCODING = Path("/etc/arena76/encoding/bitrates.json")
@@ -107,12 +107,13 @@ def profiles(slot,current):
         if not isinstance(data,list) or len(data)>MAX_PROFILES:
             raise admin.Rejected("Invalid saved destinations")
         for item in data:
-            if (not isinstance(item,dict) or set(item)!={"id","name","url"}
+            if (not isinstance(item,dict) or set(item) not in ({"id","name","url"},{"id","name","url","audio_mode"})
                     or not isinstance(item["id"],str)
                     or not re.fullmatch(r"[0-9a-f]{32}",item["id"])):
                 raise admin.Rejected("Invalid saved destination")
-            conf=validate({"camera":slot,"name":item["name"],"url":item["url"]})
-            items.append({"id":item["id"],"name":conf["name"],"url":conf["url"]})
+            conf=validate({"camera":slot,"name":item["name"],"url":item["url"],
+                           "audio_mode":item.get("audio_mode","source")})
+            items.append({"id":item["id"],"name":conf["name"],"url":conf["url"],"audio_mode":conf["audio_mode"]})
         if len({i["id"] for i in items})!=len(items) or len({i["url"] for i in items})!=len(items):
             raise admin.Rejected("Duplicate saved destination")
     selected=None
@@ -120,7 +121,9 @@ def profiles(slot,current):
         selected=next((i["id"] for i in items if i["url"]==current["url"]),None)
         if selected is None:
             selected="current"
-            items.append({"id":selected,"name":"Сохранённая ссылка","url":current["url"]})
+            items.append({"id":selected,"name":"Сохранённая ссылка","url":current["url"],"audio_mode":current.get("audio_mode","source")})
+    if current and selected is not None:
+        next(i for i in items if i["id"]==selected)["audio_mode"]=current.get("audio_mode","source")
     return items,selected
 
 
@@ -133,7 +136,8 @@ def write_profiles(slot,items):
 
 def profile_action(req,allowed):
     op=req["op"]
-    if set(req)!=PROFILE_OPS[op]:
+    fields=PROFILE_OPS[op]
+    if set(req)!=fields and not (op in ("profile_add","profile_edit") and set(req)==fields|{"audio_mode"}):
         raise admin.Rejected("Invalid destination operation")
     slot=req["slot"]
     service=unit(slot)
@@ -159,7 +163,8 @@ def profile_action(req,allowed):
         if op=="profile_edit" and value=="":
             value=item["url"]
         try:
-            conf=validate({"camera":slot,"name":req["name"],"url":value})
+            conf=validate({"camera":slot,"name":req["name"],"url":value,
+                           "audio_mode":req.get("audio_mode",item.get("audio_mode","source") if item else "source")})
         except ValueError:
             raise admin.Rejected("Invalid destination name or RTMP/RTMPS URL") from None
         if any(i is not item and i["url"]==conf["url"] for i in items):
@@ -167,18 +172,18 @@ def profile_action(req,allowed):
         if op=="profile_add":
             if len(items)>=MAX_PROFILES:
                 raise admin.Rejected("Too many saved destinations")
-            items.append({"id":uuid.uuid4().hex,"name":conf["name"],"url":conf["url"]})
+            items.append({"id":uuid.uuid4().hex,"name":conf["name"],"url":conf["url"],"audio_mode":conf["audio_mode"]})
             write_profiles(slot,items)
             if current is None:
-                save(slot,{"camera":slot,"name":NAMES[slot],"url":conf["url"]})
+                save(slot,{"camera":slot,"name":NAMES[slot],"url":conf["url"],"audio_mode":conf["audio_mode"]})
         else:
-            item.update(name=conf["name"],url=conf["url"])
+            item.update(name=conf["name"],url=conf["url"],audio_mode=conf["audio_mode"])
             write_profiles(slot,items)
             if ident==selected:
-                save(slot,{"camera":slot,"name":NAMES[slot],"url":conf["url"]})
+                save(slot,{"camera":slot,"name":NAMES[slot],"url":conf["url"],"audio_mode":conf["audio_mode"]})
     elif op=="profile_select":
         write_profiles(slot,items)
-        save(slot,{"camera":slot,"name":NAMES[slot],"url":item["url"]})
+        save(slot,{"camera":slot,"name":NAMES[slot],"url":item["url"],"audio_mode":item["audio_mode"]})
     else:
         write_profiles(slot,[i for i in items if i is not item])
         if ident==selected:
@@ -288,6 +293,10 @@ DIAGNOSTIC_MESSAGES={
     "GStreamer pipeline error: pipeline":"pipeline_error",
     "Unexpected EOS":"unexpected_eos",
     "RTMP send-progress timeout":"send_timeout",
+    "Local source unavailable":"audio_source_unavailable",
+    "Local track metadata unavailable":"audio_metadata_unavailable",
+    "Local video unavailable":"audio_source_unavailable",
+    "Source AAC unavailable":"audio_missing",
 }
 
 def diagnostic_events(raw,slot):
@@ -304,6 +313,9 @@ def diagnostic_events(raw,slot):
             if not code and message==f"Slot {slot}: starting relay from "+(
                 f"volleyball{slot}" if slot<=6 else f"curling{slot-6}")+"-h264":
                 code="starting"
+            audio=re.fullmatch(r"Slot ([1-8]): audio mode=(source|silent|none)",message)
+            if audio and int(audio[1])==slot:
+                code="audio_"+audio[2]
             m=re.fullmatch(r"Slot ([1-8]): RTMP out bytes=([0-9]{1,20})",message)
             if m and int(m[1])==slot:
                 code="bytes_sent"
@@ -496,7 +508,7 @@ def dispatch(req):
             info=status.get(unit(i),{})
             saved,selected=profiles(i,current.get(i))
             rows.append({"slot":i,"camera":i,"name":name,"configured":i in current,
-                "profiles":[{"id":p["id"],"name":p["name"],"host":public_config({"camera":i,"name":p["name"],"url":p["url"]})["host"]} for p in saved],
+                "profiles":[{"id":p["id"],"name":p["name"],"audio_mode":p["audio_mode"],"host":public_config({"camera":i,"name":p["name"],"url":p["url"]})["host"]} for p in saved],
                 "selected_profile":selected,
                 "editable":admin.quiet(info) and info.get("UnitFileState") in ("disabled","static"),
                 "state":info.get("ActiveState","unknown"),

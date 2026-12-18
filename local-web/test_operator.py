@@ -128,6 +128,10 @@ class OperatorTests(unittest.TestCase):
                     self.assertEqual(post(headers,{**saved,"slot":7}),403)
                     self.assertEqual(post(headers,saved),202)
                     broker.assert_called_with({**saved,"role":"volleyball"})
+                    self.assertEqual(post(headers,{**saved,"audio_mode":"auto"}),202)
+                    broker.assert_called_with({**saved,"audio_mode":"auto","role":"volleyball"})
+                    self.assertEqual(post(headers,{**saved,"audio_mode":"invalid"}),400)
+                    self.assertEqual(post(headers,{**saved,"audio_mode":"auto","slot":7}),403)
                     read={"op":"profile_read","slot":1,"id":"current"}
                     self.assertEqual(post(headers,{**read,"slot":7}),403)
                     self.assertEqual(post({**headers,"Origin":"https://studio.arena76.top"},read),202)
@@ -413,3 +417,28 @@ class OperatorTests(unittest.TestCase):
                 with self.assertRaises(ob.admin.Rejected):
                     ob.dispatch(req)
                 run.assert_not_called()
+
+    def test_audio_modes_preserved_per_profile_and_runtime(self):
+        def call(op,**kw):
+            return ob.dispatch({"op":op,"role":"volleyball",**kw})
+        with patch.object(ob,"states",return_value={ob.unit(1):self.quiet}),patch.object(ob,"rates",return_value={}),patch.object(ob.admin,"run") as run:
+            ob.save(1,self.config)
+            row=call("list")["items"][0]
+            self.assertEqual(row["profiles"][0]["audio_mode"],"source")
+            call("profile_add",slot=1,name="YouTube",url="rtmp://example.org/live/second",audio_mode="auto")
+            row=call("list")["items"][0]
+            target=next(p["id"] for p in row["profiles"] if p["name"]=="YouTube")
+            self.assertEqual(next(p["audio_mode"] for p in row["profiles"] if p["id"]==target),"auto")
+            self.assertNotIn("audio_mode",ob.configs()[1])
+            call("profile_select",slot=1,id=target)
+            self.assertEqual(ob.configs()[1]["audio_mode"],"auto")
+            call("profile_edit",slot=1,id=target,name="YouTube",url="",audio_mode="silent")
+            self.assertEqual(ob.configs()[1]["audio_mode"],"silent")
+            self.assertEqual(call("profile_read",slot=1,id=target)["profile"]["audio_mode"],"silent")
+            for role,slot in (("viewer",1),("curling",1),("volleyball",7)):
+                with self.assertRaises(ob.admin.Rejected):
+                    ob.dispatch({"role":role,"op":"profile_edit","slot":slot,"id":target,"name":"YouTube","url":"","audio_mode":"none"})
+            with self.assertRaises(ob.admin.Rejected):
+                call("profile_edit",slot=1,id=target,name="YouTube",url="",audio_mode="bad")
+            self.assertEqual(ob.configs()[1]["audio_mode"],"silent")
+            run.assert_not_called()

@@ -5,6 +5,7 @@ const nodes=new Map();
 const remoteNodes=new Map(), remoteGroupNodes=new Map();
 let remoteRows=[], remoteAvailable=false;
 let rows=[], available=false, busy=false, polling=false, epoch=0, role="", remoteBusy=false, remotePolling=false, remoteEpoch=0;
+const audioLabels={auto:"Auto — исходный звук или тишина",source:"Source — исходный AAC",silent:"Silent — тишина AAC",none:"None — без звука"};
 const names=["Волейбол 1","Волейбол 2","Волейбол 3","Волейбол 4","Волейбол 5","Волейбол 6","Керлинг 1","Керлинг 2"];
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 function message(text,error=false){$("message").textContent=text;$("message").classList.toggle("error",error)}
@@ -26,6 +27,7 @@ function controls(){
         node.save.disabled=locked;
         node.url.readOnly=locked||node.loadingProfile;
         node.profileName.readOnly=locked||node.loadingProfile;
+        node.audioMode.disabled=locked||node.loadingProfile;
         node.save.disabled=locked||node.loadingProfile;
         for(const b of node.profileList.querySelectorAll("button,input"))b.disabled=b.dataset.read==="true"?disabled:locked||b.dataset.selected==="true";
         node.diagButton.disabled=disabled||node.diagLoading;
@@ -48,13 +50,17 @@ function create(item){
     const buttons=el("div",undefined,"url-actions");
     const save=el("button","Сохранить");save.type="submit";
     const cancel=el("button","Отмена");cancel.type="button";
-    buttons.append(save,cancel);form.append(profileName,hint,url,buttons);
+    const audioMode=el("select");audioMode.setAttribute("aria-label","Звуковая дорожка");
+    for(const [value,label] of Object.entries(audioLabels)){const option=el("option",label);option.value=value;audioMode.append(option)}
+    const audioLabel=el("label","Звуковая дорожка");audioLabel.className="audio-label";audioLabel.append(audioMode);
+    buttons.append(save,cancel);form.append(profileName,hint,url,audioLabel,buttons);
     let editing=null, formEpoch=0;
     async function openForm(profile=null){
         if(!available||busy||remoteBusy)return;
         const n=nodes.get(item.slot), seq=++formEpoch;
         editing=profile?.id??null;
         form.hidden=false;profileName.value=profile?.name??"";url.value="";
+        audioMode.value=profile?.audio_mode??(profile?"source":"auto");
         url.required=true;
         url.placeholder=profile?"Загрузка ссылки…":"rtmp(s)://…";
         n.loadingProfile=!!profile;controls();
@@ -66,6 +72,7 @@ function create(item){
             if(!r.ok||!d.ok||typeof d.profile?.url!=="string"||d.profile.id!==profile.id)throw Error();
             profileName.value=d.profile.name;
             url.value=d.profile.url;
+            audioMode.value=d.profile.audio_mode||"source";
             url.placeholder="rtmp(s)://…";
             url.focus();
         }catch(_){
@@ -82,7 +89,7 @@ function create(item){
         event.preventDefault();
         const value=url.value.trim(),name=profileName.value.trim();
         if(!name||!value||!available||busy||remoteBusy||nodes.get(item.slot).loadingProfile||!rows.find(i=>i.slot===item.slot)?.editable)return;
-        const payload={op:editing?"profile_edit":"profile_add",slot:item.slot,name,url:value};
+        const payload={op:editing?"profile_edit":"profile_add",slot:item.slot,name,url:value,audio_mode:audioMode.value};
         if(editing)payload.id=editing;
         if(await submit(payload,"Сохранение получателя…")){
             form.hidden=true;url.value="";editing=null;
@@ -99,10 +106,16 @@ function create(item){
     diagButton.onclick=()=>openDiagnostics(item.slot);
     detail.append(status,rate,camera,configured,profileList,edit,form,individual,diagButton,diagPanel);card.append(label,image,detail);
     check.addEventListener("change",()=>{if(check.checked)chosen.add(item.slot);else chosen.delete(item.slot);controls()});
-    $("cards").append(card);return {card,check,title,image,status,rate,camera,configured,edit,save,url,form,profileName,profileList,openForm,start,stop,lastImage:0,profileSignature:null,loadingProfile:false,diagButton,diagPanel,diagLoading:false};
+    $("cards").append(card);return {card,check,title,image,status,rate,camera,configured,edit,save,url,form,profileName,audioMode,profileList,openForm,start,stop,lastImage:0,profileSignature:null,loadingProfile:false,diagButton,diagPanel,diagLoading:false};
 }
 const diagnosticLabels={
     starting:"Запуск Relay",
+    audio_source:"Аудио: исходная AAC-дорожка",
+    audio_silent:"Аудио: синтетическая тишина AAC",
+    audio_none:"Аудио отключено",
+    audio_missing:"В локальном потоке нет AAC; выберите Auto или Silent",
+    audio_metadata_unavailable:"Не удалось получить сведения о дорожках MediaMTX",
+    audio_source_unavailable:"Локальный H.264-источник не готов",
     bytes_sent:"Передано данных",
     startup_failed:"Не удалось запустить медиаконвейер",
     pipeline_error:"Ошибка медиаконвейера (точная причина неизвестна)",
@@ -155,7 +168,7 @@ function renderProfiles(n,i){
         choose.setAttribute("aria-label",choose.title);choose.setAttribute("aria-pressed",String(selected));
         choose.onclick=()=>submit({op:"profile_select",slot:i.slot,id:p.id},"Выбор получателя…");
         const info=el("div",undefined,"profile-info");
-        info.append(el("strong",p.name),el("small",p.host||"RTMP"));
+        info.append(el("strong",p.name),el("small",p.host||"RTMP"),el("small","Audio: "+(p.audio_mode||"source")));
         const actions=el("div",undefined,"profile-actions");
         const edit=el("button","✎");edit.type="button";edit.dataset.read="true";edit.title="Открыть ссылку / редактировать "+p.name;edit.setAttribute("aria-label",edit.title);edit.onclick=()=>n.openForm(p);
         const remove=el("button","×");remove.type="button";remove.title="Удалить "+p.name;remove.setAttribute("aria-label",remove.title);

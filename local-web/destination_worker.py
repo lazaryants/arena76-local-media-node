@@ -1,21 +1,88 @@
 #!/usr/bin/env python3
-"""Independent RTMP/RTMPS relay. No transcoding and no URL in argv or logs."""
+"""Independent RTMP/RTMPS relay. Copy video; optionally synthesize AAC audio."""
+import json
 import os
+import re
+from urllib.request import build_opener, ProxyHandler
 import socket
 import sys
 import time
 from pathlib import Path
 
-from destinations import CAMERAS, MAX_SLOTS, read_config
+from destinations import AUDIO_MODES, CAMERAS, MAX_SLOTS, read_config
 
 PIPELINE = """
     rtspsrc name=src protocols=tcp latency=500 tcp-timeout=10000000
     flvmux name=mux streamable=true ! rtmp2sink name=output timeout=10
     src. ! application/x-rtp,media=video,encoding-name=H264
         ! queue ! rtph264depay ! h264parse config-interval=-1 ! queue ! mux.
+"""
+SOURCE_AUDIO = """
     src. ! application/x-rtp,media=audio,encoding-name=MPEG4-GENERIC
         ! queue ! rtpmp4gdepay ! aacparse ! queue ! mux.
 """
+SILENT_AUDIO = """
+    audiotestsrc name=silence is-live=true wave=silence
+        ! audio/x-raw,rate=48000,channels=2
+        ! audioconvert ! audioresample
+        ! avenc_aac bitrate=128000 ! aacparse ! queue ! mux.
+"""
+
+
+def pipeline_description(mode):
+    if mode=="source":
+        return PIPELINE+SOURCE_AUDIO
+    if mode=="silent":
+        return PIPELINE+SILENT_AUDIO
+    if mode=="none":
+        return PIPELINE
+    raise ValueError("Unresolved audio mode")
+
+
+def choose_audio_mode(mode, item=None):
+    if mode not in AUDIO_MODES:
+        raise ValueError("Invalid audio mode")
+    if mode in ("silent","none"):
+        return mode
+    if not isinstance(item,dict) or item.get("ready") is not True:
+        raise RuntimeError("Local source unavailable")
+    tracks=item.get("tracks")
+    if not isinstance(tracks,list) or not tracks or not all(isinstance(t,str) for t in tracks):
+        raise RuntimeError("Local track metadata unavailable")
+    codecs={re.sub(r"[^a-z0-9]","",t.lower()) for t in tracks}
+    if "h264" not in codecs:
+        raise RuntimeError("Local video unavailable")
+    aac=bool(codecs & {"aac","mpeg4audio","mpeg4audioaac","mpeg4generic"})
+    if mode=="source" and not aac:
+        raise RuntimeError("Source AAC unavailable")
+    return "source" if aac else "silent"
+
+
+def resolve_audio(mode, source):
+    if mode in ("silent","none"):
+        return mode
+    opener=build_opener(ProxyHandler({}))
+    try:
+        with opener.open("http://127.0.0.1:9997/v3/paths/list?itemsPerPage=100",timeout=3) as r:
+            snapshot=json.loads(r.read(1024*1024))
+        item=next((p for p in snapshot["items"] if isinstance(p,dict) and p.get("name")==source),None)
+    except (OSError,ValueError,KeyError,TypeError):
+        sys.exit("Local track metadata unavailable")
+    try:
+        return choose_audio_mode(mode,item)
+    except RuntimeError as exc:
+        # Only fixed locally-generated error messages, never remote data.
+        sys.exit(str(exc))
+
+
+def select_stream(src, number, caps, mode):
+    # Do not SETUP unwanted tracks; unlinked RTP pads can abort the pipeline.
+    if caps is None or caps.get_size()==0:
+        return False
+    st=caps.get_structure(0)
+    media,encoding=st.get_string("media"),st.get_string("encoding-name")
+    return (media=="video" and encoding=="H264") or (
+        mode=="source" and media=="audio" and encoding=="MPEG4-GENERIC")
 
 
 def notify(message):
@@ -42,9 +109,15 @@ def main():
     from gi.repository import Gst, Gio
     Gst.init(None)
     Gst.debug_set_active(False)
-    pipeline = Gst.parse_launch(PIPELINE)
     source = CAMERAS[config["camera"]] + "-h264"
-    pipeline.get_by_name("src").set_property("location", "rtsp://127.0.0.1:8554/" + source)
+    requested = config.get("audio_mode","source")
+    check_only = "--check" in sys.argv
+    # --check constructs the requested branch without any network connection.
+    mode = ("source" if requested=="auto" else requested) if check_only else resolve_audio(requested,source)
+    pipeline = Gst.parse_launch(pipeline_description(mode))
+    src=pipeline.get_by_name("src")
+    src.set_property("location", "rtsp://127.0.0.1:8554/" + source)
+    src.connect("select-stream",select_stream,mode)
     output = pipeline.get_by_name("output")
     # Explicit validation, never disable certificate checks for RTMPS.
     output.set_property("tls-validation-flags", Gio.TlsCertificateFlags.VALIDATE_ALL)
@@ -53,6 +126,7 @@ def main():
         print(f"Slot {slot}: pipeline validated ({source})", flush=True)
         return
     print(f"Slot {slot}: starting relay from {source}", flush=True)
+    print(f"Slot {slot}: audio mode={mode}",flush=True)
     bus = pipeline.get_bus()
     if pipeline.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
         sys.exit("Pipeline startup failed")
