@@ -67,3 +67,9 @@ CSRF-protected profile_read request returns a single saved URL only to
 authorized camera users. The periodic status list still omits URL secrets.
 The old 8089 service is disabled only if no independent admin destinations
 exist and their units are stopped and disabled; no config is deleted.
+
+The 443 migration retries transient read-only HTTPS requests and prints
+their status without printing keys or cookies. The operator broker uses
+shared locks for list, remote_list and profile_read and exclusive locks
+for changes, with a bounded wait. This avoids contention between simultaneous
+status polls while preserving serialization of writes and start/stop.

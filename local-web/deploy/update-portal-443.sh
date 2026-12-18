@@ -77,7 +77,7 @@ done
 echo "443 Login: HTTP $code"
 test "$code" = 200
 python3 - "$SRC" <<'PY'
-import json,secrets,ssl,sys
+import json,secrets,ssl,sys,time
 from pathlib import Path
 from urllib.request import build_opener,ProxyHandler,HTTPSHandler,Request
 from urllib.error import HTTPError
@@ -95,17 +95,41 @@ def call(path,cookie=None,token=None,payload=None):
         headers.update({"Origin":base,"Content-Type":"application/json","X-Arena-Action":"1"})
         if token: headers["X-CSRF-Token"]=token
     req=Request(base+path,headers=headers,data=None if payload is None else json.dumps(payload).encode())
-    try:
-        with opener.open(req,timeout=15) as r:
-            return r.status,r.read(1024*1024)
-    except HTTPError as e:
-        return e.code,b""
+    # Retry read-only operations on transient HTTP errors, not mutations.
+    read_only=payload is None or (isinstance(payload,dict) and payload.get("op")=="profile_read")
+    attempts=5 if read_only else 1
+    for attempt in range(attempts):
+        try:
+            with opener.open(req,timeout=15) as r:
+                return r.status,r.read(1024*1024)
+        except HTTPError as e:
+            code=e.code
+            body=e.read(8192)
+            e.close()
+            detail=""
+            if code in (409,503):
+                try:
+                    reason=json.loads(body).get("error")
+                    if reason in ("Control busy; retry","Operation not confirmed; check state",
+                                  "Systemd command not confirmed; check state",
+                                  "Control unavailable; check status before retrying"):
+                        detail=" ("+reason+")"
+                except (ValueError,TypeError,AttributeError):
+                    pass
+            retry=code in (429,502,503,504) or (code==409 and detail==" (Control busy; retry)")
+            if read_only and retry:
+                print(f"{path}: HTTP {code}{detail}, attempt {attempt+1}/{attempts}",flush=True)
+                if attempt+1<attempts:
+                    time.sleep(0.8)
+                    continue
+            return code,b""
 assert call("/api/operator")[0]==401
 assert call("/api/status")[0]==401
 for user,ids in (("volleyball",list(range(1,7))),("curling",[7,8]),("admin",list(range(1,9)))):
     token=secrets.token_urlsafe(32)
     cookie=signer.dumps({"username":user,"csrf_token":token,"_permanent":True})
     code,body=call("/api/operator",cookie)
+    print(user,"GET /api/operator:",code,flush=True)
     assert code==200,(user,code)
     data=json.loads(body)
     assert data["ok"] and [i["camera"] for i in data["items"]]==ids

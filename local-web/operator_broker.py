@@ -327,6 +327,23 @@ def dispatch(req):
     return {"ok":True}
 
 
+def acquire_request_lock(lock, req, timeout=1.5):
+    # Status and explicit URL reads do not mutate any configuration or unit.
+    # They can run concurrently, but must not overlap a configuration change.
+    read_only=isinstance(req,dict) and req.get("op") in ("list","remote_list","profile_read")
+    mode=fcntl.LOCK_SH if read_only else fcntl.LOCK_EX
+    deadline=time.monotonic()+timeout
+    while True:
+        try:
+            fcntl.flock(lock,mode|fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            remaining=deadline-time.monotonic()
+            if remaining<=0:
+                raise admin.Rejected("Control busy; retry") from None
+            time.sleep(min(0.05,remaining))
+
+
 def main():
     try:
         if os.geteuid()!=0 or len(sys.argv)!=1:
@@ -337,10 +354,11 @@ def main():
         raw=sys.stdin.buffer.read(8193)
         if len(raw)>8192:
             raise admin.Rejected("Request too large")
+        req=json.loads(raw)
         fd=os.open(ROOT/".lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
         with os.fdopen(fd,"r+") as lock:
-            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-            result=dispatch(json.loads(raw))
+            acquire_request_lock(lock,req)
+            result=dispatch(req)
     except admin.Rejected as exc:
         result={"ok":False,"error":str(exc)}
     except Exception:

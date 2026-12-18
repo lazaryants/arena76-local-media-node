@@ -261,3 +261,19 @@ class OperatorTests(unittest.TestCase):
                 ob.dispatch({**req,"role":"volleyball","id":"missing"})
             states.assert_not_called()
             run.assert_not_called()
+
+    def test_status_locks_share_but_mutations_exclude(self):
+        import fcntl
+        path=ob.ROOT/".lock-test"
+        with path.open("w+") as first, path.open("r+") as second:
+            ob.acquire_request_lock(first,{"op":"list"},timeout=0)
+            ob.acquire_request_lock(second,{"op":"profile_read"},timeout=0)
+            fcntl.flock(second,fcntl.LOCK_UN)
+            with self.assertRaisesRegex(ob.admin.Rejected,"Control busy"):
+                ob.acquire_request_lock(second,{"op":"profile_select"},timeout=0)
+            fcntl.flock(first,fcntl.LOCK_UN)
+            ob.acquire_request_lock(second,{"op":"start"},timeout=0)
+            with self.assertRaisesRegex(ob.admin.Rejected,"Control busy"):
+                ob.acquire_request_lock(first,{"op":"remote_list"},timeout=0)
+            fcntl.flock(second,fcntl.LOCK_UN)
+            ob.acquire_request_lock(first,{"op":"stop"},timeout=0)
