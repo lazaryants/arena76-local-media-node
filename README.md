@@ -1,72 +1,119 @@
 # Arena76 Local Media Node
 
-> **Production snapshot 0.4 — 2026-12-17.** Все восемь камер переведены на локальную публикацию H.264 с независимыми VPS Relay и JPEG Uploader. Проверенная копия установленных файлов и порядок восстановления находятся в [deploy/v0.4](deploy/v0.4/README.md). Ниже сохранено историческое описание первоначального кандидата развёртывания; его битрейт, версия MediaMTX и топология не описывают текущий production.
+Локальный медиасервер для спортивного комплекса: приём IP-камер, аппаратное перекодирование, локальный мониторинг и управляемая ретрансляция на внешние RTMP/RTMPS-платформы. Операторы управляют вещанием из браузера, без OBS, SSH или доступа к системным службам.
 
-Локальный медиашлюз Arena76 принимает восемь камер по RTSP внутри LAN,
-перекодирует H.265 в H.264 аппаратным NVENC, формирует JPEG-превью и
-отправляет потоки на удалённый узел `arena-rtmp-node`.
+> **Состояние на 18 декабря 2026 г.** На Arena76 работает восемь камер (6 волейбольных площадок и 2 керлинговые дорожки), с локальным H.264, независимыми внешними передачами и HTTPS-порталом. Прямое RTMP-вещание и все четыре режима аудио испытаны на собственном внешнем RTMP-приёмнике; реальный звук керлинговой дорожки подтверждён. Веб-портал, разграничение ролей, смена пароля и управление трансляциями проверены на действующем узле. Стабильный релиз 1.0.0 пока не выпущен.
 
-Репозиторий создан из проверенной конфигурации действующего сервера
-`arena76-local`. Первая версия намеренно сохраняет работающие медиапайплайны;
-она не устанавливается на production автоматически.
+**Рабочая ветка:** `dev/local-web`. Ветка `main` пока содержит исходный медиашлюз, без полного рабочего портала. Производственный снимок 0.4 от 17.12.2026 хранится в [deploy/v0.4](deploy/v0.4/README.md); это снимок медиаслужб, не актуальный полный установщик.
 
-## Поток данных
+**[Краткое руководство для операторов (на русском)](docs/OPERATOR_GUIDE.md)** — вход, выбор камер, настройка получателя, запуск/остановка, звук и диагностика.
+
+## Что умеет система
+
+| Раздел | Возможности |
+|---|---|
+| **Monitoring** | JPEG-превью, HLS Live, H.264/H.265, состояние источника и энкодера, битрейт, FPS и доступные технические метрики; глобальные ресурсы сервера видны администратору |
+| **Restreams** | Сохранение до 16 именованных RTMP/RTMPS-получателей на камеру, выбор одного активного получателя, индивидуальные и групповые Start/Stop, диагностика, четыре режима аудио |
+| **Arena76 Remote** | Независимый VPS Relay и JPEG Uploader: Start/Stop и индивидуальный автозапуск; только администратор |
+| **Users** | Изменение логинов и паролей существующих учётных записей без изменения их прав |
+| **Configuration** | Настройка битрейта H.264 2500–8000 кбит/с с шагом 500 для отдельных камер/групп; сохранение отдельно от явного применения перезапуском одного работающего энкодера |
+| **Audit** | Журнал входов/выходов, изменений пользователей и команд управления, до 500 структурированных событий за последние 7 дней (в пределах хранения journald) |
+
+Единый HTTPS-интерфейс, четыре темы (Dark, Sand, Ice, Padel), выбор числа столбцов по аккаунтам, сессионная авторизация и серверное разграничение ролей. Режим наблюдения без пароля доступен только из локальной сети и не даёт прав управления.
+
+### Доступ
+
+| Роль | Область |
+|---|---|
+| Volleyball | 6 волейбольных камер: Monitoring, Restreams и диагностика |
+| Curling | 2 керлинговые камеры: те же возможности |
+| Viewer | Все 8 камер и состояния трансляций, только чтение; без получателей/ключей |
+| Admin | Все 8 камер, все разделы и управление |
+
+Локальные имена входа можно изменять; фиксированные области прав остаются прежними.
+
+## Архитектура
 
 ```mermaid
-flowchart TD
-    A["6 volleyball + 2 curling cameras"] --> B["Local MediaMTX<br/>RTSP pull"]
-    B --> C["GStreamer workers<br/>H.265 decode + NVENC H.264"]
-    C --> D["German MediaMTX ingress<br/>RTMP"]
-    C --> E["Protected JPEG preview upload"]
-    B --> F["Optional SRT publisher"]
-    F --> D
+flowchart LR
+    A["IP-камеры: H.265 + AAC"] --> B["MediaMTX: локальные RTSP-источники"]
+    B --> C["GStreamer: NVDEC + NVENC"]
+    C --> D["MediaMTX: локальный H.264 + AAC"]
+    C --> E["JPEG-превью"]
+    B --> F["HLS H.265"]
+    D --> G["HLS H.264"]
+    E --> H["JPEG Uploader"]
+    D --> I["VPS Relay"]
+    D --> J["Прямой RTMP/RTMPS Relay"]
+    I --> K["Arena76 RTMP Node"]
+    H --> K
+    J --> L["VK / YouTube / другой RTMP-сервер"]
+    F --> M["HTTPS-портал: Monitoring"]
+    G --> M
+    E --> M
+    N["HTTPS-портал: Restreams / Admin"] -. "управление разрешёнными службами" .-> J
+    N -.-> I
+    N -.-> H
 ```
 
-## Production baseline
+Камера и локальный энкодер работают независимо от внешних получателей. Прямой Relay переупаковывает уже готовое H.264-видео без повторного кодирования. Внешний Arena76 Relay и отправка JPEG независимы друг от друга и от прямой трансляции.
 
-| Component | Current role |
+Аудио на прямом получателе: **Auto** (исходный AAC или синтетическая тишина), **Source** (исходный AAC), **Silent** (синтетическая тишина AAC stereo 48 kHz), **None** (без аудиодорожки). Режим применяется на старте Relay.
+
+### Рабочая конфигурация Arena76
+
+| Компонент | Состояние |
 |---|---|
-| MediaMTX 1.20.1 | Pulls eight private camera RTSP sources |
-| GStreamer 1.28.2 | Builds RTMP/SRT pipelines and JPEG previews |
-| RTX 3060 Ti | H.265 hardware decode and H.264 NVENC encode |
-| `arena-volleyball@1..6` | Six active volleyball publishers |
-| `arena-curling@1..2` | Two active curling publishers |
-| `arena-srt@7`, `arena-srt@9` | Optional, currently disabled |
-| `arena-mediamtx-direct-route` | Routes remote media traffic outside the user VPN |
+| ОС и GPU | Kubuntu 26.04, NVIDIA RTX 3060 Ti |
+| MediaMTX / GStreamer | 1.22.1 / 1.28.2 на испытанном узле |
+| Источники | 8 RTSP H.265 + AAC, 8 локальных H.264-путей |
+| Видео | H.264 High, 1920×1080, около 30 FPS, NVENC p4 |
+| Сохранённый битрейт | Волейбол 6 × 4500, керлинг 2 × 3000 кбит/с; суммарно 33 Мбит/с без аудио/накладных расходов |
+| Независимые службы | 8 энкодеров, 8 VPS Relay, 8 JPEG Uploader и отдельные прямые Relay по камерам (по запросу) |
+| Web | nginx HTTPS, Flask/Gunicorn для сессий, Python API и ограниченный root broker, systemd |
 
-The video profile used by the active camera workers is H.264 High, CBR
-6 Mbit/s, GOP 60, NVENC preset `p4`, without audio transcoding.
+Битрейт, отображаемый при отправке/приёме, является измеренной скоростью, а не всегда номиналом энкодера. Сохранённый битрейт может отличаться от применённого до явного перезапуска выбранного энкодера.
 
-## Repository layout
+## Безопасность и эксплуатация
 
-- `workers/` — current Python/GStreamer camera and SRT workers;
-- `scripts/` — validation, compatibility launchers and route helper;
-- `systemd/` — packaged service definitions;
-- `mediamtx/` — secret-free MediaMTX example;
-- `config/` — schemas only, never live values;
-- `legacy/` — disabled historical camera launchers retained for reference;
-- `tests/` — repository, configuration and policy tests;
-- `docs/` — architecture, deployment, operations and security.
+- Портал доступен в LAN по HTTPS; не пробрасывать управляющие порты, внутренние API/сокеты или медиа-порты в Интернет. Доверие к локальному CA на рабочих станциях настраивает администратор.
+- Flask проверяет сессию и CSRF; nginx защищает ресурсы и передаёт проверенную идентичность; API и broker проверяют права группы, фиксированные операции и конкретные systemd-службы.
+- Реальные RTSP URL, RTMP-ключи и пароли, хеши, токены, секрет сессии, приватные TLS-ключи и живые конфигурации не должны попадать в Git. Полные сохранённые ссылки доступны только авторизованным операторам своих камер через явный запрос редактирования, не через фоновый список.
+- Статус «Данные отправляются» означает локальную отправку данных, а не подтверждение публичного эфира. Проверяйте приём и звук на стороне платформы. Audit — журнал эксплуатации, не доказательство доставки и не неизменяемый лог.
+- Stop в Restreams не останавливает локальный H.264, камеры, NVR или независимый Arena76 Remote. Выход из портала не прекращает эфир.
 
-## Safety boundary
+## Репозиторий и документация
 
-The repository never contains camera URLs, camera passwords, destination RTMP
-URLs, SRT credentials, preview tokens or the actual direct-route address.
-Production values remain in protected files below `/etc/arena76`,
-`/etc/arena-srt` and `/etc/mediamtx`.
+- [local-web/](local-web/) — Monitoring, операторский и административный портал, авторизация, API, тесты, поэтапные миграции. [История развёртывания и обновлений портала](local-web/PORTAL_AUTH.md).
+- [docs/OPERATOR_GUIDE.md](docs/OPERATOR_GUIDE.md) — актуальная инструкция для сотрудников.
+- [deploy/v0.4/](deploy/v0.4/README.md) — исторический проверенный снимок медиапайплайнов и порядок восстановления его файлов.
+- [install/](install/README.md) — подготовка универсальной установки, примеры профилей, read-only preflight.
+- `workers/`, `scripts/`, `systemd/`, `mediamtx/`, `config/`, `tests/` — первоначальный медиашлюз, примеры, инструменты и тесты; не все файлы соответствуют установленной версии.
+- `legacy/`, [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/PRODUCTION_BASELINE.md](docs/PRODUCTION_BASELINE.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — исторические сведения и исходный кандидат развёртывания.
 
-## Validation
+## Разработка и проверка
 
 ```bash
-./scripts/validate.sh
+# В корне checkout ветки dev/local-web
+python3 -B -m unittest discover -s local-web -v
+python3 -B -m unittest discover -s install -p 'test_*.py' -v
+# Если установлен Node.js:
+node local-web/test_remote_render.js
+node --check local-web/static/operator.js
 ```
 
-The validator is read-only. See [deployment](docs/DEPLOYMENT.md),
-[operations](docs/OPERATIONS.md), [security](docs/SECURITY.md) and the
-[architecture](docs/ARCHITECTURE.md). The audited differences between the
-running host and this candidate are recorded in the
-[production baseline](docs/PRODUCTION_BASELINE.md).
+Тесты веб-слоя используют имитацию управляющих команд и не запускают реальные трансляции. Проверка профиля будущей площадки:
 
-When GStreamer is installed, validation also requires all runtime and NVIDIA
-elements used by the workers. On a source-only workstation that check is
-reported as skipped; syntax, policy and repository tests still run.
+```bash
+python3 install/preflight.py install/site-profile.padel.example.json
+```
+
+**Установка с нуля пока не готова.** Не выполняйте подряд исторические миграции `local-web/deploy/` на новой машине. На рабочем узле — чистая ветка, резервное копирование, проверка и только целевой скрипт обновления, соответствующий уже установленной версии.
+
+## Дальнейшее развитие
+
+- Проверить реальные эфиры VK и YouTube, длительную стабильность и холодную загрузку.
+- Сделать отдельные безопасные процедуры резервного копирования и восстановления с проверкой на другом компьютере.
+- Универсальный установщик: профиль площадки, произвольное число камер/групп, адреса и интерфейсы, параметры аппаратного кодирования. Подготовлены примеры профилей для Arena76 и будущей Arena Padel и read-only preflight; текущая реализация ещё привязана к 8 камерам.
+- После чистой установки и практических испытаний — стабильный релиз.
+

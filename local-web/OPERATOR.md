@@ -1,4 +1,6 @@
-# Operator portal 0.6 (LAN)
+# Operator portal 0.6 (LAN) — исторический этап
+
+> **Для текущего портала используйте [руководство оператора](../docs/OPERATOR_GUIDE.md).** Ниже сохранён ранний этап Basic Auth / 8443, уже заменённый сессиями Flask и стандартным HTTPS. Для администратора: [история миграций](PORTAL_AUTH.md).
 
 Install after the 0.5.2 destination worker and admin broker:
     sudo bash deploy/install-operator.sh

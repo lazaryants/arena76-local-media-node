@@ -1,4 +1,6 @@
-# Arena76 Local — read-only LAN monitor (0.4)
+# История LAN-монитора и ранних версий Restreams
+
+> **Историческая документация.** Ниже описаны этапы 0.4–0.5.1, а не действующий HTTPS-портал. Актуальное описание — [README проекта](../README.md), инструкция сотрудникам — [руководство оператора](../docs/OPERATOR_GUIDE.md), история последующих миграций — [PORTAL_AUTH.md](PORTAL_AUTH.md). Не используйте старые инструкции как установщик с нуля.
 
 Eight camera cards, JPEG previews, four existing themes, and on-demand HLS.
 The existing MediaMTX browser player provides playback controls, initially

@@ -1,4 +1,8 @@
-# Flask session migration (stage 1)
+# История развёртывания HTTPS-портала
+
+> Актуальная инструкция для сотрудников: [руководство оператора](../docs/OPERATOR_GUIDE.md). Ниже — журнал последовательных обновлений действующего узла, не инструкция для новой установки.
+
+## Flask session migration (stage 1)
 
 Source: lazaryants/arena-rtmp-node commit 5f4ceb8afd62679e7ae54954f118dc7dc64c532e.
 portal_access_control.py is the original app/access_control.py with only the
@@ -166,3 +170,11 @@ retries transport failures on read-only HTTPS probes. The corrected unit
 is intentionally retained if Audit code rolls back. The previous unit is
 in the backup. The migration checks support for the option before changes;
 older Gunicorn versions need a compatible unit for fresh installs.
+
+## Themed operator confirmation dialogs
+
+On the installed operator portal, pull the verified working branch and run
+`sudo bash deploy/update-portal-dialogs.sh`. This replaces only operator.js
+and operator.css with backup and verification; no daemon or relay restart.
+Start/Stop, profile deletion and remote actions use theme-aware HTML dialogs
+with Cancel/Escape. A changed selected recipient cancels a pending start.
