@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 from urllib.request import build_opener, ProxyHandler
 from flask import Flask, jsonify, redirect, render_template, request, session
 from portal_access_control import UserStore, UserStoreError
+from audit_events import AUTH_UNIT, emit
 from werkzeug.security import check_password_hash, generate_password_hash
 
 SCOPES = {"admin": set(range(1,9)), "volleyball": set(range(1,7)), "curling": {7,8}, "viewer": set(range(1,9))}
@@ -129,6 +130,7 @@ def create_app(users_file, secret):
                 session["observer"]=True
                 session.permanent=True
                 csrf_token()
+                emit(AUTH_UNIT,"login","viewer","viewer","accepted")
                 app.logger.info("session.login observer")
                 return redirect("/monitoring")
             username=request.form.get("username","").strip()
@@ -149,8 +151,10 @@ def create_app(users_file, secret):
                 session["revision"]=revision(scope,account)
                 session.permanent=True
                 csrf_token()
+                emit(AUTH_UNIT,"login",scope,username,"accepted")
                 app.logger.info("session.login user=%s scope=%s success",username,scope)
                 return redirect("/monitoring")
+            emit(AUTH_UNIT,"login","anonymous","anonymous","rejected")
             app.logger.warning("session.login rejected")
             error="Неверный логин или пароль"
         elif current_web_user():
@@ -164,6 +168,7 @@ def create_app(users_file, secret):
             return redirect("/login")
         if not csrf_valid(request.form.get("csrf_token","")):
             return "Invalid CSRF token",403
+        emit(AUTH_UNIT,"logout",account["scope"],account["username"],"accepted")
         app.logger.info("session.logout user=%s",account["username"])
         session.clear()
         return redirect("/login")
@@ -226,6 +231,8 @@ def create_app(users_file, secret):
                         if password:
                             entry["password_hash"]=generate_password_hash(password)
                         store.save(payload)
+                        emit(AUTH_UNIT,"users_update","admin",account["username"],"accepted",target_scope=target,
+                             login_changed=login!=old.get("login",target),password_changed=bool(password))
                         app.logger.info("users.update actor=%s scope=%s login_changed=%s password_changed=%s",
                                         account["username"],target,login!=old.get("login",target),bool(password))
                 if changed and target=="admin":
@@ -254,7 +261,7 @@ def create_app(users_file, secret):
         # Deny by default, including direct access to other sports' media.
         if path in ("/","/api/operator","/monitoring","/api/status"):
             pass
-        elif path in ("/api/remote","/users","/configuration","/api/encoding"):
+        elif path in ("/api/remote","/users","/configuration","/api/encoding","/audit","/api/audit"):
             if username!="admin":
                 return "",403
         elif (m:=re.fullmatch(r"/preview/([1-8])\.jpg",path)):
@@ -273,7 +280,7 @@ def create_app(users_file, secret):
             # The Users HTML form supplies a token in its body, validated in Flask.
             if path!="/users" and (path not in ("/api/operator","/api/remote","/api/encoding") or not csrf_valid(request.headers.get("X-CSRF-Token",""))):
                 return "",403
-        return "",204,{"X-Arena-Operator":username}
+        return "",204,{"X-Arena-Operator":username,"X-Arena-Actor":account["username"]}
 
     return app
 

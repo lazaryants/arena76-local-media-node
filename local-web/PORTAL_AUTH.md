@@ -141,3 +141,17 @@ checks the AAC encoder, creates a short silent AAC stream to fakesink and
 constructs all three pipeline variants before installing; no encoder or
 relay restart, no change to legacy remote relays or camera configurations.
 External RTMP and audio/video synchronization require a real stream test.
+
+## Audit
+On the installed audio portal run tests then deploy/update-portal-audit.sh.
+The admin-only Audit view reads the last 500 structured events from the
+previous seven days in journald. New login/logout, successful user edits,
+and validated control requests with accepted/rejected/unconfirmed outcomes
+are recorded. Login failures are anonymous. Historical unstructured logs
+are not imported. The actor alias is supplied by nginx from authenticated
+Flask identity; the stable role still controls permissions. No raw request,
+RTMP URL, recipient name, password, hash, cookie, CSRF token, or raw error
+is included. Read-only polling is not logged. Accepted means a command was
+accepted, not that video delivery was confirmed. History is subject to
+journald retention and is not a tamper-proof compliance log. The installer
+checks an actual observer login event, without touching media.

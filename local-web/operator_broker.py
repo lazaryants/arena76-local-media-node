@@ -15,6 +15,7 @@ from pathlib import Path
 if __name__ == "__main__":
     sys.path.insert(0, "/usr/local/lib/arena76-destination")
 import destination_admin as admin
+from audit_events import parse_journal
 from destinations import AUDIO_MODES, validate, read_config, public_config
 
 ROOT = Path("/etc/arena76/operator-streams")
@@ -475,6 +476,18 @@ def encoding_action(req,role):
     raise admin.Rejected("Invalid encoding operation")
 
 
+def audit_list():
+    try:
+        result=subprocess.run(["/usr/bin/journalctl","--no-pager","-u","arena76-portal-auth.service",
+            "-u","arena76-operator.service","--since","-7 days","--grep","^ARENA76_AUDIT ",
+            "-n","500","-o","json"],capture_output=True,text=True,timeout=5,check=False)
+        if result.returncode==0 or (result.returncode==1 and not result.stdout.strip() and not result.stderr.strip()):
+            return {"ok":True,"events":parse_journal(result.stdout),"days":7,"limit":500}
+    except (OSError,ValueError,subprocess.SubprocessError):
+        pass
+    return {"ok":False,"error":"Audit journal unavailable"}
+
+
 def dispatch(req):
     if not isinstance(req,dict):
         raise admin.Rejected("Invalid request")
@@ -484,6 +497,10 @@ def dispatch(req):
     allowed=ROLES[role]
     req={k:v for k,v in req.items() if k!="role"}
     op=req.get("op")
+    if op=="audit_list" and set(req)=={"op"}:
+        if role!="admin":
+            raise admin.Rejected("Administrator required")
+        return audit_list()
     if op in ("encoding_list","encoding_save","encoding_apply"):
         return encoding_action(req,role)
     if role=="viewer":
@@ -557,7 +574,7 @@ def dispatch(req):
 def acquire_request_lock(lock, req, timeout=1.5):
     # Status and explicit URL reads do not mutate any configuration or unit.
     # They can run concurrently, but must not overlap a configuration change.
-    read_only=isinstance(req,dict) and req.get("op") in ("list","remote_list","profile_read","diagnostics","encoding_list")
+    read_only=isinstance(req,dict) and req.get("op") in ("list","remote_list","profile_read","diagnostics","encoding_list","audit_list")
     mode=fcntl.LOCK_SH if read_only else fcntl.LOCK_EX
     deadline=time.monotonic()+timeout
     while True:

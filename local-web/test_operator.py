@@ -442,3 +442,12 @@ class OperatorTests(unittest.TestCase):
                 call("profile_edit",slot=1,id=target,name="YouTube",url="",audio_mode="bad")
             self.assertEqual(ob.configs()[1]["audio_mode"],"silent")
             run.assert_not_called()
+
+    def test_audit_is_admin_only(self):
+        with patch.object(ob,"audit_list",return_value={"ok":True,"events":[]}) as read:
+            for role in ("viewer","volleyball","curling"):
+                with self.assertRaises(ob.admin.Rejected):
+                    ob.dispatch({"op":"audit_list","role":role})
+            read.assert_not_called()
+            self.assertEqual(ob.dispatch({"op":"audit_list","role":"admin"})["events"],[])
+            read.assert_called_once_with()

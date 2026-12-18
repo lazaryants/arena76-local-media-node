@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "site_name": "Arena Padel",
+  "hostname": "padel.example.org",
+  "lan_ip": "192.0.2.20",
+  "lan_cidr": "192.0.2.0/24",
+  "network_interface": "enp1s0",
+  "cameras": [
+    {
+      "id": 1,
+      "name": "Padel 1",
+      "group": "padel",
+      "path": "padel1",
+      "bitrate_kbps": 4500
+    },
+    {
+      "id": 2,
+      "name": "Padel 2",
+      "group": "padel",
+      "path": "padel2",
+      "bitrate_kbps": 4500
+    },
+    {
+      "id": 3,
+      "name": "Padel 3",
+      "group": "padel",
+      "path": "padel3",
+      "bitrate_kbps": 4500
+    }
+  ]
+}

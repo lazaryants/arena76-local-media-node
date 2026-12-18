@@ -195,3 +195,19 @@ class PortalTests(unittest.TestCase):
         self.client.post("/login",data={"mode":"viewer","csrf_token":csrf})
         self.assertEqual(self.auth("/configuration").status_code,403)
         self.assertEqual(self.auth("/api/encoding").status_code,403)
+
+    def test_audit_admin_only_and_verified_actor_header(self):
+        for role in ("volleyball","curling","admin"):
+            self.sign_in(role)
+            for path in ("/audit","/api/audit"):
+                self.assertEqual(self.auth(path).status_code,204 if role=="admin" else 403)
+            r=self.client.get("/_authorize",headers={"X-Original-URI":"/api/operator","X-Original-Method":"GET","X-Arena-Actor":"forged"})
+            self.assertEqual(r.headers["X-Arena-Actor"],role)
+            with self.client.session_transaction() as sess:
+                csrf=sess["csrf_token"]
+            self.client.post("/logout",data={"csrf_token":csrf})
+        self.client.get("/login")
+        with self.client.session_transaction() as sess:
+            csrf=sess["csrf_token"]
+        self.client.post("/login",data={"mode":"viewer","csrf_token":csrf})
+        self.assertEqual(self.auth("/api/audit").status_code,403)

@@ -13,6 +13,7 @@ server {
     auth_basic off;
     auth_request /_arena_auth;
     auth_request_set $arena_role $upstream_http_x_arena_operator;
+    auth_request_set $arena_actor $upstream_http_x_arena_actor;
     root /usr/local/share/arena76-operator;
     index operator.html;
     client_max_body_size 8k;
@@ -63,6 +64,22 @@ server {
     location = /api/encoding {
         proxy_pass http://unix:/run/arena76-operator/api.sock:;
         proxy_set_header X-Arena-Operator $arena_role;
+        proxy_set_header X-Arena-Actor $arena_actor;
+        proxy_set_header Authorization "";
+        proxy_set_header Host localhost;
+        proxy_read_timeout 20s;
+    }
+    location = /audit {
+        error_page 401 = @portal_login;
+        try_files /audit.html =404;
+    }
+    location = /audit.js { auth_request off; try_files $uri =404; }
+    location = /audit.css { auth_request off; try_files $uri =404; }
+    location = /api/audit {
+        limit_except GET { deny all; }
+        proxy_pass http://unix:/run/arena76-operator/api.sock:;
+        proxy_set_header X-Arena-Operator $arena_role;
+        proxy_set_header X-Arena-Actor $arena_actor;
         proxy_set_header Authorization "";
         proxy_set_header Host localhost;
         proxy_read_timeout 20s;
@@ -81,6 +98,7 @@ server {
     location = /api/operator {
         proxy_pass http://unix:/run/arena76-operator/api.sock:;
         proxy_set_header X-Arena-Operator $arena_role;
+        proxy_set_header X-Arena-Actor $arena_actor;
         proxy_set_header Authorization "";
         proxy_set_header Host localhost;
         proxy_read_timeout 20s;
@@ -94,6 +112,7 @@ server {
     location = /api/remote {
         proxy_pass http://unix:/run/arena76-operator/api.sock:;
         proxy_set_header X-Arena-Operator $arena_role;
+        proxy_set_header X-Arena-Actor $arena_actor;
         proxy_set_header Authorization "";
         proxy_set_header Host localhost;
         proxy_read_timeout 20s;

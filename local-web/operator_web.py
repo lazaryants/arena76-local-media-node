@@ -7,6 +7,7 @@ import socketserver
 import subprocess
 from http.server import BaseHTTPRequestHandler
 from urllib.request import build_opener, ProxyHandler
+from audit_events import control_event
 
 SOCKET = "/run/arena76-operator/api.sock"
 ORIGINS = {"https://studio.arena76.top", "https://192.168.1.205",
@@ -77,6 +78,11 @@ class Handler(BaseHTTPRequestHandler):
         user = self.user()
         if not user:
             return self.response(403, {"ok":False})
+        if self.path == "/api/audit":
+            if user!="admin":
+                return self.response(403,{"ok":False})
+            result=broker({"op":"audit_list","role":user})
+            return self.response(200 if result["ok"] else 503,result)
         if self.path == "/api/encoding":
             if user!="admin":
                 return self.response(403, {"ok":False})
@@ -173,6 +179,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.response(403, {"ok":False,"error":"Camera not permitted"})
         # Role comes only from nginx's authenticated identity, never from JSON.
         result = broker({**req,"role":user})
+        actors=self.headers.get_all("X-Arena-Actor") or []
+        actor=actors[0] if len(actors)==1 and re.fullmatch(r"[A-Za-z0-9_-]{1,64}",actors[0]) else user
+        control_event(req,user,actor,result)
         print(f"Operator {user}: {req['op']} {req.get('target','')} {req.get('action','')} slots={slots} accepted={result['ok']}", flush=True)
         return self.response(202 if result["ok"] else 409,result)
 
