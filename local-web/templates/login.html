@@ -20,6 +20,10 @@
                    autocomplete="current-password" required>
             <button class="btn btn-primary" type="submit">Войти</button>
         </form>
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="observer-login" name="mode" value="viewer" type="submit">Наблюдение</button>
+        </form>
         {% if error %}<div class="login-error">{{ error }}</div>{% endif %}
     </main>
 </body>

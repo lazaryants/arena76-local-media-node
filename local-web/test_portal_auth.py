@@ -16,7 +16,8 @@ class PortalTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         path=Path(self.tmp.name)/"users.json"
-        store=UserStore(path)
+        self.store=UserStore(path)
+        store=self.store
         for user,role in (("volleyball","manager"),("curling","manager"),("admin","admin")):
             store.set_user(user,"test-pass",role)
         self.app=create_app(path,"x"*64)
@@ -92,3 +93,78 @@ class PortalTests(unittest.TestCase):
                 with self.client.session_transaction() as sess:
                     csrf=sess["csrf_token"]
                 self.client.post("/logout",data={"csrf_token":csrf})
+
+    def test_observer_has_no_privileged_access(self):
+        self.client.get("/login")
+        with self.client.session_transaction() as sess:
+            csrf=sess["csrf_token"]
+        self.assertEqual(self.client.post("/login",data={"mode":"viewer"}).status_code,403)
+        self.assertEqual(self.client.post("/login",data={"mode":"viewer","csrf_token":csrf}).status_code,302)
+        data=self.client.get("/api/session").json
+        self.assertEqual(data["scope"],"viewer")
+        self.assertEqual(data["cameras"],list(range(1,9)))
+        for path in ("/monitoring","/api/status","/api/operator","/preview/7.jpg","/volleyball1-h264/index.m3u8"):
+            self.assertEqual(self.auth(path).status_code,204)
+        for path in ("/api/operator","/api/remote","/users"):
+            self.assertEqual(self.auth(path,"POST",data["csrf_token"]).status_code,403)
+        self.assertEqual(self.auth("/users").status_code,403)
+        self.assertEqual(self.auth("/api/remote").status_code,403)
+        self.assertEqual(self.client.get("/users").status_code,403)
+        self.assertEqual(self.client.post("/users",data={"csrf_token":data["csrf_token"]}).status_code,403)
+        self.client.post("/logout",data={"csrf_token":data["csrf_token"]})
+        self.assertEqual(self.auth("/").status_code,401)
+
+    def test_admin_renames_and_resets_without_changing_scope(self):
+        old_client=self.app.test_client()
+        old_client.get("/login")
+        with old_client.session_transaction() as sess:
+            old_csrf=sess["csrf_token"]
+        old_client.post("/login",data={"username":"volleyball","password":"test-pass","csrf_token":old_csrf})
+        csrf=self.sign_in("admin")
+        self.assertEqual(self.client.get("/users").status_code,200)
+        req={"scope":"volleyball","username":"sport_manager","password":"new-pass","repeat_password":"new-pass"}
+        self.assertEqual(self.client.post("/users",data=req).status_code,403)
+        self.assertEqual(self.client.post("/users",data={**req,"username":"curling","csrf_token":csrf}).status_code,400)
+        self.assertEqual(self.client.post("/users",data={**req,"repeat_password":"bad","csrf_token":csrf}).status_code,400)
+        self.assertEqual(self.client.post("/users",data={**req,"csrf_token":csrf}).status_code,302)
+        self.assertEqual(old_client.get("/api/session").status_code,401)
+        old_client.get("/login")
+        with old_client.session_transaction() as sess:
+            old_csrf=sess["csrf_token"]
+        old_client.post("/login",data={"username":"volleyball","password":"test-pass","csrf_token":old_csrf})
+        self.assertEqual(old_client.get("/api/session").status_code,401)
+        with old_client.session_transaction() as sess:
+            old_csrf=sess["csrf_token"]
+        old_client.post("/login",data={"username":"sport_manager","password":"new-pass","csrf_token":old_csrf})
+        data=old_client.get("/api/session").json
+        self.assertEqual(data["username"],"sport_manager")
+        self.assertEqual(data["scope"],"volleyball")
+        self.assertEqual(data["cameras"],list(range(1,7)))
+        self.assertEqual(old_client.get("/users").status_code,403)
+        response=old_client.get("/_authorize",headers={"X-Original-URI":"/api/operator","X-Original-Method":"GET"})
+        self.assertEqual(response.headers["X-Arena-Operator"],"volleyball")
+        self.assertNotIn(self.store.load()["users"]["volleyball"]["password_hash"],self.client.get("/users").get_data(as_text=True))
+
+    def test_own_admin_password_change_requires_new_login(self):
+        csrf=self.sign_in("admin")
+        response=self.client.post("/users",data={"scope":"admin","username":"chief",
+            "password":"new-admin","repeat_password":"new-admin","csrf_token":csrf})
+        self.assertEqual(response.headers["Location"],"/login")
+        self.assertEqual(self.client.get("/api/session").status_code,401)
+        self.client.get("/login")
+        with self.client.session_transaction() as sess:
+            csrf=sess["csrf_token"]
+        self.client.post("/login",data={"username":"chief","password":"new-admin","csrf_token":csrf})
+        self.assertEqual(self.client.get("/api/session").json["scope"],"admin")
+
+    def test_rename_only_and_password_only(self):
+        csrf=self.sign_in("admin")
+        old=self.store.load()["users"]["curling"]["password_hash"]
+        request={"scope":"curling","username":"ice_manager","password":"","repeat_password":"","csrf_token":csrf}
+        self.assertEqual(self.client.post("/users",data=request).status_code,302)
+        self.assertEqual(self.store.load()["users"]["curling"]["password_hash"],old)
+        self.assertEqual(self.client.post("/users",data={**request,"password":"ice-pass","repeat_password":"ice-pass"}).status_code,302)
+        account=self.store.load()["users"]["curling"]
+        self.assertNotEqual(account["password_hash"],old)
+        self.assertEqual(account["login"],"ice_manager")
+        self.assertEqual(account["role"],"manager")

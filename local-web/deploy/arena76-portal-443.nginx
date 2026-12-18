@@ -47,6 +47,13 @@ server {
         proxy_pass http://unix:/run/arena76-portal-auth/auth.sock:;
         proxy_set_header Authorization "";
     }
+    location = /users {
+        error_page 401 = @portal_login;
+        proxy_pass http://unix:/run/arena76-portal-auth/auth.sock:;
+        proxy_set_header Authorization "";
+        proxy_read_timeout 20s;
+    }
+    location = /portal-users.css { auth_request off; try_files $uri =404; }
     location = /api/session {
         auth_request off;
         proxy_pass http://unix:/run/arena76-portal-auth/auth.sock:;

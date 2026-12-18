@@ -11,7 +11,7 @@ function message(text,error=false){$("message").textContent=text;$("message").cl
 function controls(){
     remoteControls();
     $("selected").textContent=chosen.size;
-    const disabled=busy||remoteBusy||!available;
+    const disabled=role==="viewer"||busy||remoteBusy||!available;
     $("start").disabled=disabled||!chosen.size||rows.some(i=>chosen.has(i.slot)&&!i.configured);
     $("stop").disabled=disabled||!chosen.size;
     $("selectAll").disabled=disabled||!rows.some(i=>i.configured);
@@ -130,16 +130,23 @@ function render(items){
         if(!nodes.has(i.slot))nodes.set(i.slot,create(i));
         const n=nodes.get(i.slot);
         n.title.textContent=names[i.camera-1]||i.name;
-        const selected=i.profiles?.find(p=>p.id===i.selected_profile);
-        n.configured.textContent=selected?"Получатель: "+selected.name:"Получатель не выбран";
-        n.configured.className=i.configured?"configured":"unconfigured";
-        renderProfiles(n,i);
+        if(role==="viewer"){
+            const remote=i.remote_state==="active"&&i.remote_substate==="running";
+            n.configured.textContent="Arena76 Remote: "+(remote?"Relay запущен":i.remote_state==="inactive"?"Остановлено":i.remote_state==="failed"?"Ошибка":i.remote_state==="activating"?"Подключение":"Неизвестно");
+            n.configured.className=remote?"live":"warn";
+        }else{
+            const selected=i.profiles?.find(p=>p.id===i.selected_profile);
+            n.configured.textContent=selected?"Получатель: "+selected.name:"Получатель не выбран";
+            n.configured.className=i.configured?"configured":"unconfigured";
+            renderProfiles(n,i);
+        }
         n.camera.textContent=i.local_ready===true?"Локальный H.264: готов":i.local_ready===false?"Локальный H.264: не готов":"Локальный H.264: неизвестно";
         const active=i.state==="active"&&i.substate==="running";
         if(active)running++;
         const speed=Number.isFinite(i.bitrate)?i.bitrate:null;
         if(active&&speed!==null){total+=speed;measured++}
-        n.status.textContent=active?(speed>0?"Данные отправляются":"Запущено · ожидание данных"):i.state==="inactive"?(i.configured?"Остановлено":"Ожидание ссылки"):i.state==="failed"?"Ошибка":i.state==="activating"?"Запуск / повторное подключение":i.state==="deactivating"?"Остановка":"Состояние неизвестно";
+        n.status.textContent=active?(speed>0?"Данные отправляются":"Запущено · ожидание данных"):i.state==="inactive"?(i.configured||role==="viewer"?"Остановлено":"Ожидание ссылки"):i.state==="failed"?"Ошибка":i.state==="activating"?"Запуск / повторное подключение":i.state==="deactivating"?"Остановка":"Состояние неизвестно";
+        if(role==="viewer")n.status.textContent="Прямое вещание: "+n.status.textContent;
         n.status.className=active&&speed>0?"live":i.state==="failed"?"error":"warn";
         n.rate.textContent=speed!==null?speed.toFixed(2)+" Мбит/с":"Битрейт пока неизвестен";
         if(Date.now()-n.lastImage>=5000){n.image.src="/preview/"+i.camera+".jpg?t="+Date.now();n.lastImage=Date.now()}
@@ -158,19 +165,19 @@ async function refresh(){
         const roleChanged=role!==d.role;
         role=d.role;
         if(roleChanged)initRestreamLayout();
-        $("accountName").textContent=role;
+        document.body.classList.toggle("viewer-mode",role==="viewer");
         $("remoteNav").hidden=role!=="admin";
         $("monitorNav").href="/monitoring";
         $("pageTitle").textContent=role==="volleyball"?"Трансляции — Волейбол":role==="curling"?"Трансляции — Керлинг":"Трансляции — Все площадки";
         updateView();
         available=true;render(d.items);
         if(!rows.length)message("Нет доступных камер.");
-        else if($("message").textContent==="Загрузка…"||$("message").textContent==="Связь потеряна. Управление отключено.")message("Готово к управлению.");
+        else if($("message").textContent==="Загрузка…"||$("message").textContent==="Связь потеряна. Управление отключено.")message(role==="viewer"?"Режим наблюдения.":"Готово к управлению.");
     }catch(_){if(seen===epoch){available=false;controls();message("Связь потеряна. Управление отключено.",true)}}
     finally{polling=false}
 }
 async function action(op,selection=null){
-    if(!available||busy||remoteBusy)return;
+    if(role==="viewer"||!available||busy||remoteBusy)return;
     const slots=selection||[...chosen].sort((a,b)=>a-b);
     if(!slots.length)return;
     const list=rows.filter(i=>slots.includes(i.slot)).map(i=>(names[i.camera-1]||i.name)+(op==="start"?" → "+(i.profiles?.find(p=>p.id===i.selected_profile)?.name||"Получатель"):"")).join(", ");
@@ -178,7 +185,7 @@ async function action(op,selection=null){
     await submit({op,slots},"Команда отправляется…");
 }
 async function submit(payload,text){
-    if(!available||busy||remoteBusy)return false;
+    if(role==="viewer"||!available||busy||remoteBusy)return false;
     busy=true;epoch++;controls();message(text);
     try{
         const r=await window.arenaApi("/api/operator",{method:"POST",headers:{"Content-Type":"application/json","X-Arena-Action":"1"},body:JSON.stringify(payload),cache:"no-store",signal:AbortSignal.timeout(16000)});

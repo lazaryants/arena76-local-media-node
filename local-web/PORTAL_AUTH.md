@@ -73,3 +73,22 @@ their status without printing keys or cookies. The operator broker uses
 shared locks for list, remote_list and profile_read and exclusive locks
 for changes, with a bounded wait. This avoids contention between simultaneous
 status polls while preserving serialization of writes and start/stop.
+
+## Users and observer mode (installed 443 portal)
+Run tests then deploy/update-portal-users.sh. Existing password hashes
+are copied from the initial root-only database into the Flask service's
+private StateDirectory (0700; users.json 0600). The original is kept for
+rollback. The writable database is now /var/lib/arena76-portal-auth/users.json;
+include it in backups. The three stable camera scopes remain unchanged.
+Users lets admin edit each login and reset its password; empty password
+keeps the old hash. Aliases are unique and viewer is reserved. No account
+creation, scope reassignment or deletion is implemented in this stage.
+Old sessions must sign in again on migration; a rename/password change
+invalidates that account's previous session revision. Audit of account
+changes goes to journalctl -u arena76-portal-auth (no hashes/passwords).
+The observer button starts a signed read-only viewer session without a
+password. It can see all eight previews/HLS and direct/VPS relay state.
+It cannot read recipient names/URLs or invoke control actions, enforced
+by Flask, nginx authorization, operator API and broker. Remain LAN-only.
+The original credential-based install and migration scripts describe
+previous deployment stages; this upgrade targets the working 443 portal.

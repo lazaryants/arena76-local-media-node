@@ -12,7 +12,7 @@ SOCKET = "/run/arena76-operator/api.sock"
 ORIGINS = {"https://studio.arena76.top", "https://192.168.1.205",
            "https://studio.arena76.top:8443", "https://192.168.1.205:8443"}
 BROKER = "/usr/local/lib/arena76-destination/operator_broker.py"
-ROLES = {"volleyball": frozenset(range(1,7)), "curling": frozenset((7,8)), "admin": frozenset(range(1,9))}
+ROLES = {"volleyball": frozenset(range(1,7)), "curling": frozenset((7,8)), "admin": frozenset(range(1,9)), "viewer": frozenset(range(1,9))}
 
 
 def broker(payload):
@@ -89,7 +89,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         user = self.user()
-        if (not user or self.headers.get_all("Origin") not in [[o] for o in ORIGINS]
+        if (not user or user=="viewer" or self.headers.get_all("Origin") not in [[o] for o in ORIGINS]
                 or self.headers.get_all("X-Arena-Action") != ["1"]
                 or self.headers.get("Sec-Fetch-Site") == "cross-site"):
             return self.response(403, {"ok":False})

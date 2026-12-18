@@ -1,5 +1,8 @@
 """Flask authorization adapted from Arena RTMP Node (see PORTAL_AUTH.md)."""
 import json
+import hashlib
+import hmac
+import threading
 import os
 import re
 import secrets
@@ -9,8 +12,9 @@ from urllib.parse import urlsplit
 from urllib.request import build_opener, ProxyHandler
 from flask import Flask, jsonify, redirect, render_template, request, session
 from portal_access_control import UserStore, UserStoreError
+from werkzeug.security import check_password_hash, generate_password_hash
 
-SCOPES = {"admin": set(range(1,9)), "volleyball": set(range(1,7)), "curling": {7,8}}
+SCOPES = {"admin": set(range(1,9)), "volleyball": set(range(1,7)), "curling": {7,8}, "viewer": set(range(1,9))}
 
 
 def read_monitoring():
@@ -37,6 +41,13 @@ def scoped_monitoring(data, username):
             "cameras":cameras}
 
 
+def account_revision(secret,scope,account):
+    # Opaque signature; never put password hashes in session or API.
+    data=json.dumps([scope,account.get("login",scope),account["password_hash"],
+                     account.get("enabled",True),account["role"]],ensure_ascii=True)
+    return hmac.new(secret.encode(),data.encode(),hashlib.sha256).hexdigest()
+
+
 def create_app(users_file, secret):
     if len(secret)<32:
         raise RuntimeError("Session secret too short")
@@ -47,18 +58,45 @@ def create_app(users_file, secret):
         PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
         SESSION_REFRESH_EACH_REQUEST=False, MAX_CONTENT_LENGTH=8192)
     store=UserStore(users_file)
+    user_lock=threading.RLock()
 
-    # Original site's session revalidation and CSRF pattern.
+    # Preserve the original store's stable account keys for camera permissions.
+    # Login aliases may be changed independently of these keys.
+    def accounts():
+        raw=store.load()["users"]
+        expected={"admin":"admin","volleyball":"manager","curling":"manager"}
+        if set(raw)!=set(expected):
+            raise UserStoreError("Invalid account configuration")
+        logins=set()
+        for scope,account in raw.items():
+            login=account.get("login",scope)
+            if (account["role"]!=expected[scope] or not isinstance(login,str)
+                    or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",login)
+                    or login.lower()=="viewer" or login.lower() in logins):
+                raise UserStoreError("Invalid account configuration")
+            logins.add(login.lower())
+        return raw
+
+    def revision(scope,account):
+        return account_revision(secret,scope,account)
+
     def current_web_user():
-        username=session.get("username")
+        scope=session.get("username")
+        if scope=="viewer" and session.get("observer") is True:
+            return {"username":"viewer","scope":"viewer","role":"viewer"}
         try:
-            account=store.current_account(username) if username in SCOPES else None
+            account=accounts().get(scope) if isinstance(scope,str) else None
         except UserStoreError:
             account=None
-        if not account or account["role"]!=("admin" if username=="admin" else "manager"):
+        if not account or not account.get("enabled",True) or session.get("revision")!=revision(scope,account):
             session.clear()
             return None
-        return account
+        return {"username":account.get("login",scope),"scope":scope,"role":account["role"]}
+
+    def public_accounts():
+        return [{"scope":scope,"username":account.get("login",scope),
+                 "role":account["role"],"enabled":account.get("enabled",True)}
+                for scope,account in accounts().items()]
 
     def csrf_token():
         token=session.get("csrf_token")
@@ -82,18 +120,33 @@ def create_app(users_file, secret):
         if request.method=="POST":
             if not csrf_valid(request.form.get("csrf_token","")):
                 return render_template("login.html",error="Сессия устарела. Откройте страницу заново.",csrf_token=csrf_token()),403
-            username=request.form.get("username","").strip()
-            password=request.form.get("password","")
-            try:
-                account=store.authenticate(username,password) if username in SCOPES and len(password)<=256 else None
-            except UserStoreError:
-                account=None
-            if account and account["role"]==("admin" if username=="admin" else "manager"):
+            if request.form.get("mode")=="viewer":
                 session.clear()
-                session["username"]=username
+                session["username"]="viewer"
+                session["observer"]=True
                 session.permanent=True
                 csrf_token()
-                app.logger.info("session.login user=%s success",username)
+                app.logger.info("session.login observer")
+                return redirect("/monitoring")
+            username=request.form.get("username","").strip()
+            password=request.form.get("password","")
+            match=None
+            try:
+                for scope,account in accounts().items():
+                    if (account.get("login",scope)==username and account.get("enabled",True)
+                            and len(password)<=256 and check_password_hash(account["password_hash"],password)):
+                        match=(scope,account)
+                        break
+            except UserStoreError:
+                match=None
+            if match:
+                scope,account=match
+                session.clear()
+                session["username"]=scope
+                session["revision"]=revision(scope,account)
+                session.permanent=True
+                csrf_token()
+                app.logger.info("session.login user=%s scope=%s success",username,scope)
                 return redirect("/monitoring")
             app.logger.warning("session.login rejected")
             error="Неверный логин или пароль"
@@ -117,8 +170,8 @@ def create_app(users_file, secret):
         account=current_web_user()
         if not account:
             return jsonify(authenticated=False),401
-        return jsonify(authenticated=True,username=account["username"],role=account["role"],
-                       csrf_token=csrf_token(),cameras=sorted(SCOPES[account["username"]]))
+        return jsonify(authenticated=True,username=account["username"],scope=account["scope"],role=account["role"],
+                       csrf_token=csrf_token(),cameras=sorted(SCOPES[account["scope"]]))
 
     @app.get("/api/status")
     def monitoring_status():
@@ -126,16 +179,71 @@ def create_app(users_file, secret):
         if not account:
             return jsonify(ok=False),401
         try:
-            return jsonify(scoped_monitoring(read_monitoring(),account["username"]))
+            return jsonify(scoped_monitoring(read_monitoring(),account["scope"]))
         except (OSError,ValueError,KeyError,TypeError,AttributeError):
             return jsonify(ok=False,error="Monitoring unavailable"),503
+
+    @app.route("/users",methods=["GET","POST"])
+    def users():
+        account=current_web_user()
+        if not account:
+            return redirect("/login")
+        if account["scope"]!="admin":
+            return "Forbidden",403
+        error=None
+        status=200
+        if request.method=="POST":
+            if not csrf_valid(request.form.get("csrf_token","")):
+                return "Invalid CSRF token",403
+            target=request.form.get("scope","")
+            login=request.form.get("username","").strip()
+            password=request.form.get("password","")
+            repeat=request.form.get("repeat_password","")
+            try:
+                if target not in ("admin","volleyball","curling"):
+                    raise UserStoreError("Неизвестная учётная запись")
+                if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",login) or login.lower()=="viewer":
+                    raise UserStoreError("Логин: 1–64 латинских букв, цифр, дефисов или подчёркиваний; viewer зарезервирован")
+                if password!=repeat:
+                    raise UserStoreError("Пароли не совпадают")
+                if password and (not 6<=len(password)<=256 or any(c in password for c in "\n\r\0")):
+                    raise UserStoreError("Пароль должен содержать 6–256 символов")
+                with user_lock:
+                    if not current_web_user():
+                        return redirect("/login")
+                    payload=store.load()
+                    raw=accounts()
+                    if any(login.lower()==v.get("login",k).lower() for k,v in raw.items() if k!=target):
+                        raise UserStoreError("Этот логин уже занят")
+                    old=raw[target]
+                    changed=login!=old.get("login",target) or bool(password)
+                    if changed:
+                        entry=payload["users"][target]
+                        entry["login"]=login
+                        if password:
+                            entry["password_hash"]=generate_password_hash(password)
+                        store.save(payload)
+                        app.logger.info("users.update actor=%s scope=%s login_changed=%s password_changed=%s",
+                                        account["username"],target,login!=old.get("login",target),bool(password))
+                if changed and target=="admin":
+                    session.clear()
+                    return redirect("/login")
+                return redirect("/users?saved=1")
+            except UserStoreError as exc:
+                error=str(exc)
+                status=400
+            except OSError:
+                error="Не удалось сохранить учётную запись"
+                status=503
+        return render_template("users.html",users=public_accounts(),csrf_token=csrf_token(),
+                               error=error,saved=request.args.get("saved")=="1"),status
 
     @app.get("/_authorize")
     def authorize():
         account=current_web_user()
         if not account:
             return "",401
-        username=account["username"]
+        username=account["scope"]
         path=urlsplit(request.headers.get("X-Original-URI","")).path
         method=request.headers.get("X-Original-Method","")
         if method not in ("GET","HEAD","POST"):
@@ -143,7 +251,7 @@ def create_app(users_file, secret):
         # Deny by default, including direct access to other sports' media.
         if path in ("/","/api/operator","/monitoring","/api/status"):
             pass
-        elif path=="/api/remote":
+        elif path in ("/api/remote","/users"):
             if username!="admin":
                 return "",403
         elif (m:=re.fullmatch(r"/preview/([1-8])\.jpg",path)):
@@ -157,7 +265,10 @@ def create_app(users_file, secret):
         else:
             return "",403
         if method=="POST":
-            if path not in ("/api/operator","/api/remote") or not csrf_valid(request.headers.get("X-CSRF-Token","")):
+            if username=="viewer":
+                return "",403
+            # The Users HTML form supplies a token in its body, validated in Flask.
+            if path!="/users" and (path not in ("/api/operator","/api/remote") or not csrf_valid(request.headers.get("X-CSRF-Token",""))):
                 return "",403
         return "",204,{"X-Arena-Operator":username}
 
@@ -166,4 +277,4 @@ def create_app(users_file, secret):
 
 def production_app():
     directory=Path(os.environ["CREDENTIALS_DIRECTORY"])
-    return create_app(directory/"users.json",(directory/"session-secret").read_text().strip())
+    return create_app(Path("/var/lib/arena76-portal-auth/users.json"),(directory/"session-secret").read_text().strip())

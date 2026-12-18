@@ -66,3 +66,6 @@
 .operator-portal .profile-row button{padding:5px 7px;min-width:24px;font-size:13px}
 .operator-portal .profile-row .profile-select[data-selected="true"]{opacity:1;color:var(--primary)}
 .operator-portal #cards .configured{overflow-wrap:anywhere}
+
+.operator-portal.viewer-mode .operator-intro,.operator-portal.viewer-mode #broadcastSection .toolbar,.operator-portal.viewer-mode .summary>div:nth-child(2),.operator-portal.viewer-mode #cards input[type=checkbox],.operator-portal.viewer-mode .profile-list,.operator-portal.viewer-mode .url-button,.operator-portal.viewer-mode .url-editor,.operator-portal.viewer-mode .individual,.operator-portal.viewer-mode footer{display:none!important}
+.operator-portal.viewer-mode .viewer-intro{display:block!important;color:var(--text-muted);padding:10px 0}

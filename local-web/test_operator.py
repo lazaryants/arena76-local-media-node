@@ -277,3 +277,53 @@ class OperatorTests(unittest.TestCase):
                 ob.acquire_request_lock(first,{"op":"remote_list"},timeout=0)
             fcntl.flock(second,fcntl.LOCK_UN)
             ob.acquire_request_lock(first,{"op":"stop"},timeout=0)
+
+    def test_viewer_only_reads_redacted_service_states(self):
+        output="Id=arena-operator-stream@1.service\nActiveState=active\nSubState=running\nInvocationID=abc\n\nId=arena-volleyball-vps@1.service\nActiveState=active\nSubState=running\n"
+        with patch.object(ob,"configs") as configs,patch.object(ob,"profiles") as profiles,patch.object(ob.admin,"run",return_value=output) as run,patch.object(ob,"rates",return_value={(1,"abc"):4.5}):
+            result=ob.dispatch({"role":"viewer","op":"list"})
+            self.assertEqual([i["camera"] for i in result["items"]],list(range(1,9)))
+            self.assertEqual(result["items"][0]["bitrate"],4.5)
+            self.assertEqual(result["items"][0]["remote_state"],"active")
+            for row in result["items"]:
+                self.assertEqual(set(row),{"slot","camera","name","state","substate","bitrate","remote_state","remote_substate"})
+            configs.assert_not_called()
+            profiles.assert_not_called()
+            run.reset_mock()
+            for req in ({"op":"profile_read","slot":1,"id":"current"},{"op":"start","slots":[1]},
+                        {"op":"stop","slots":[1]},{"op":"save","slot":1,"url":self.config["url"]},
+                        {"op":"remote_list"},{"op":"remote_action","target":"relay","slots":[1],"action":"stop"}):
+                with self.assertRaises(ob.admin.Rejected):
+                    ob.dispatch({**req,"role":"viewer"})
+            run.assert_not_called()
+
+    def test_viewer_http_rejects_every_post(self):
+        import http.client
+        import json
+        import threading
+        from http.server import ThreadingHTTPServer
+        with ThreadingHTTPServer(("127.0.0.1",0),ow.Handler) as httpd:
+            thread=threading.Thread(target=httpd.serve_forever,daemon=True)
+            thread.start()
+            def call(method,path,payload=None):
+                conn=http.client.HTTPConnection("127.0.0.1",httpd.server_port,timeout=3)
+                try:
+                    conn.request(method,path,None if payload is None else json.dumps(payload),
+                        {"X-Arena-Operator":"viewer","Origin":"https://studio.arena76.top","X-Arena-Action":"1","Content-Type":"application/json"})
+                    response=conn.getresponse()
+                    response.read()
+                    return response.status
+                finally:
+                    conn.close()
+            try:
+                with patch.object(ow,"broker",return_value={"ok":True,"role":"viewer","items":[]}) as broker,patch.object(ow,"add_local_readiness",side_effect=lambda d:d):
+                    self.assertEqual(call("GET","/api/remote"),403)
+                    self.assertEqual(call("POST","/api/operator",{"op":"profile_read","slot":1,"id":"current"}),403)
+                    self.assertEqual(call("POST","/api/operator",{"op":"start","slots":[1]}),403)
+                    self.assertEqual(call("POST","/api/remote",{"op":"remote_action","target":"relay","action":"stop","slots":[1]}),403)
+                    broker.assert_not_called()
+                    self.assertEqual(call("GET","/api/operator"),200)
+                    broker.assert_called_once_with({"op":"list","role":"viewer"})
+            finally:
+                httpd.shutdown()
+                thread.join(timeout=3)

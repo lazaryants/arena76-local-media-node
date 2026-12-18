@@ -311,7 +311,7 @@ function startMonitoring(){
 }
 if(window.arenaSession){
     window.arenaSession.then(account=>{
-        const username=account.username;
+        const username=account.scope||account.username;
         layoutPrefix="arena-"+username+"-";
         defaultColumns=username==="curling"?"2":username==="volleyball"?"3":"4";
         const admin=username==="admin";
@@ -321,7 +321,7 @@ if(window.arenaSession){
         if(hostPanel)hostPanel.hidden=!admin;
         if(remoteNav)remoteNav.hidden=!admin;
         document.body.classList.toggle("scoped-monitor",!admin);
-        if(title)title.textContent=admin?"Live cameras Arena76":username==="volleyball"?"Мониторинг — Волейбол":"Мониторинг — Керлинг";
+        if(title)title.textContent=admin?"Live cameras Arena76":username==="volleyball"?"Мониторинг — Волейбол":username==="curling"?"Мониторинг — Керлинг":"Мониторинг — Все площадки";
         loadLayout();
         startMonitoring();
     }).catch(()=>{node.textContent="Session unavailable";});

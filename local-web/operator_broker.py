@@ -20,7 +20,7 @@ from destinations import validate, read_config, public_config
 ROOT = Path("/etc/arena76/operator-streams")
 NAMES = {**{i: f"Volleyball {i}" for i in range(1,7)},
          **{i+6: f"Curling {i}" for i in range(1,3)}}
-ROLES = {"volleyball": frozenset(range(1,7)), "curling": frozenset((7,8)), "admin": frozenset(range(1,9))}
+ROLES = {"volleyball": frozenset(range(1,7)), "curling": frozenset((7,8)), "admin": frozenset(range(1,9)), "viewer": frozenset(range(1,9))}
 
 
 def unit(slot):
@@ -256,6 +256,27 @@ def remote_action(req):
     return {"ok":True}
 
 
+def viewer_list():
+    # No destination config files are read for the observer.
+    units=[u for i in NAMES for u in (unit(i),remote_unit("relay",i))]
+    output=admin.run("--no-pager","show","-p","Id,ActiveState,SubState,InvocationID",*units)
+    info={}
+    for block in output.split("\n\n"):
+        fields=dict(line.split("=",1) for line in block.splitlines() if "=" in line)
+        if fields.get("Id"):
+            info[fields["Id"]]=fields
+    traffic=rates()
+    rows=[]
+    for i,name in NAMES.items():
+        direct=info.get(unit(i),{})
+        remote=info.get(remote_unit("relay",i),{})
+        rows.append({"slot":i,"camera":i,"name":name,
+                     "state":direct.get("ActiveState","unknown"),"substate":direct.get("SubState","unknown"),
+                     "bitrate":traffic.get((i,direct.get("InvocationID"))) if direct.get("ActiveState")=="active" else None,
+                     "remote_state":remote.get("ActiveState","unknown"),"remote_substate":remote.get("SubState","unknown")})
+    return {"ok":True,"role":"viewer","items":rows}
+
+
 def dispatch(req):
     if not isinstance(req,dict):
         raise admin.Rejected("Invalid request")
@@ -265,6 +286,10 @@ def dispatch(req):
     allowed=ROLES[role]
     req={k:v for k,v in req.items() if k!="role"}
     op=req.get("op")
+    if role=="viewer":
+        if req=={"op":"list"}:
+            return viewer_list()
+        raise admin.Rejected("Read-only observer")
     if op in ("remote_list","remote_action"):
         if role!="admin":
             raise admin.Rejected("Administrator required")
