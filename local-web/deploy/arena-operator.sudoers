@@ -1,0 +1,1 @@
+arena-operator ALL=(root) NOPASSWD: /usr/local/lib/arena76-destination/operator_broker.py ""

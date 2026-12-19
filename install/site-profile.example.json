@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "site_name": "Arena76 Local",
+  "hostname": "studio.example.org",
+  "lan_ip": "192.0.2.10",
+  "lan_cidr": "192.0.2.0/24",
+  "network_interface": "enp1s0",
+  "cameras": [
+    {
+      "id": 1,
+      "name": "Volleyball 1",
+      "group": "volleyball",
+      "path": "volleyball1",
+      "bitrate_kbps": 4500
+    },
+    {
+      "id": 2,
+      "name": "Volleyball 2",
+      "group": "volleyball",
+      "path": "volleyball2",
+      "bitrate_kbps": 4500
+    },
+    {
+      "id": 3,
+      "name": "Volleyball 3",
+      "group": "volleyball",
+      "path": "volleyball3",
+      "bitrate_kbps": 4500
+    },
+    {
+      "id": 4,
+      "name": "Volleyball 4",
+      "group": "volleyball",
+      "path": "volleyball4",
+      "bitrate_kbps": 4500
+    },
+    {
+      "id": 5,
+      "name": "Volleyball 5",
+      "group": "volleyball",
+      "path": "volleyball5",
+      "bitrate_kbps": 4500
+    },
+    {
+      "id": 6,
+      "name": "Volleyball 6",
+      "group": "volleyball",
+      "path": "volleyball6",
+      "bitrate_kbps": 4500
+    },
+    {
+      "id": 7,
+      "name": "Curling 1",
+      "group": "curling",
+      "path": "curling1",
+      "bitrate_kbps": 3000
+    },
+    {
+      "id": 8,
+      "name": "Curling 2",
+      "group": "curling",
+      "path": "curling2",
+      "bitrate_kbps": 3000
+    }
+  ]
+}

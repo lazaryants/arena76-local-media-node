@@ -1,0 +1,30 @@
+[Unit]
+Description=Arena76 independent RTMP destination %i
+Wants=network-online.target
+After=network-online.target mediamtx.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+DynamicUser=yes
+LoadCredential=destination.json:/etc/arena76/destinations/%i.json
+ExecStart=/usr/bin/python3 -B /usr/local/lib/arena76-destination/destination_worker.py %i
+Environment=GST_DEBUG=0
+Environment=HOME=/nonexistent
+Environment=XDG_CACHE_HOME=/var/cache/arena76-destination-%i
+CacheDirectory=arena76-destination-%i
+Restart=on-failure
+RestartSec=10s
+WatchdogSec=60s
+WatchdogSignal=SIGKILL
+NotifyAccess=main
+TimeoutStopSec=10s
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

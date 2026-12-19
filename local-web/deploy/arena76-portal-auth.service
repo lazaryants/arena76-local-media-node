@@ -1,0 +1,24 @@
+[Unit]
+Description=Arena76 Flask session authorization
+After=network.target
+
+[Service]
+User=arena-portal-auth
+Group=www-data
+RuntimeDirectory=arena76-portal-auth
+RuntimeDirectoryMode=0750
+WorkingDirectory=/usr/local/lib/arena76-portal-auth
+StateDirectory=arena76-portal-auth
+StateDirectoryMode=0700
+LoadCredential=session-secret:/etc/arena76/portal-auth/session-secret
+ExecStart=/usr/bin/gunicorn --no-control-socket --workers 1 --threads 4 --bind unix:/run/arena76-portal-auth/auth.sock --umask 7 --timeout 20 --log-level info "portal_auth:production_app()"
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0007
+
+[Install]
+WantedBy=multi-user.target

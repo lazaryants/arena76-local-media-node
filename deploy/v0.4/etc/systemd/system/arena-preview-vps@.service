@@ -1,0 +1,19 @@
+[Unit]
+Description=Arena76 camera %i VPS preview uploader
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=arena-stream
+Group=arena-stream
+SupplementaryGroups=arena76-stream
+Environment=HOME=/var/lib/arena-stream
+ExecStart=/usr/local/sbin/arena-preview-vps-uploader %i
+Restart=always
+RestartSec=10s
+TimeoutStopSec=10s
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

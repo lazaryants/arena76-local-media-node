@@ -1,0 +1,22 @@
+[Unit]
+Description=Arena76 SSH-only restream control
+After=network.target
+
+[Service]
+Type=simple
+User=arena-restream
+Group=arena-restream
+WorkingDirectory=/usr/local/lib/arena76-restream-control
+ExecStart=/usr/bin/python3 -B /usr/local/lib/arena76-restream-control/control.py
+LoadCredential=control-token:/etc/arena76/restream-control.token
+Restart=on-failure
+RestartSec=3
+# sudo must be able to execute only its explicit systemctl allowlist.
+NoNewPrivileges=no
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

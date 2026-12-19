@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+
+import os
+import shlex
+import ssl
+import sys
+import time
+import urllib.request
+import urllib.error
+from pathlib import Path
+
+if len(sys.argv) != 2 or sys.argv[1] not in map(str, range(1, 9)):
+    sys.exit("Usage: arena-preview-vps-uploader <1-8>")
+
+field_id = int(sys.argv[1])
+
+config = Path("/etc/arena76/preview-upload.env")
+token = ""
+
+for line in config.read_text().splitlines():
+    line = line.strip()
+
+    if not line or line.startswith("#"):
+        continue
+
+    key, sep, value = line.partition("=")
+
+    if sep and key.strip() == "ARENA_RTMP_PREVIEW_UPLOAD_TOKEN":
+        parsed = shlex.split(value.strip())
+        if len(parsed) == 1:
+            token = parsed[0]
+
+if len(token) < 32:
+    sys.exit("Preview upload token unavailable")
+
+path = Path(
+    f"/var/lib/arena-stream/previews/place{field_id}.jpg"
+)
+
+endpoint = (
+    f"https://rtmp.arena76.top/api/node/previews/{field_id}.jpg"
+)
+
+context = ssl.create_default_context()
+last_uploaded = None
+last_status = None
+
+def report(status):
+    global last_status
+
+    if status != last_status:
+        print(
+            f"Preview {field_id}: {status}",
+            flush=True,
+        )
+        last_status = status
+
+report("uploader started")
+
+while True:
+    delay = 2
+
+    try:
+        with path.open("rb") as f:
+            stat = os.fstat(f.fileno())
+            payload = f.read(200 * 1024 + 1)
+
+        age = time.time() - stat.st_mtime
+
+        if age > 10:
+            report("waiting for fresh local JPEG")
+
+        elif stat.st_mtime_ns != last_uploaded:
+
+            if (
+                len(payload) > 200 * 1024
+                or not payload.startswith(b"\xff\xd8")
+                or not payload.endswith(b"\xff\xd9")
+            ):
+                report("invalid JPEG")
+
+            else:
+                request = urllib.request.Request(
+                    endpoint,
+                    data=payload,
+                    method="PUT",
+                    headers={
+                        "Authorization": f"Bearer {token}",
+                        "Content-Type": "image/jpeg",
+                        "User-Agent": "arena76-preview-relay/1",
+                    },
+                )
+
+                with urllib.request.urlopen(
+                    request,
+                    timeout=10,
+                    context=context,
+                ) as response:
+
+                    if response.status not in (200, 204):
+                        raise RuntimeError("Unexpected HTTP status")
+
+                last_uploaded = stat.st_mtime_ns
+                report("upload successful")
+
+    except FileNotFoundError:
+        report("waiting for local JPEG")
+
+    except urllib.error.HTTPError as exc:
+        report(f"HTTP error {exc.code}")
+        delay = 5
+
+    except Exception as exc:
+        report(f"upload failed: {type(exc).__name__}")
+        delay = 5
+
+    time.sleep(delay)

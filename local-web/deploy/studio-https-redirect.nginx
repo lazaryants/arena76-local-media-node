@@ -1,0 +1,9 @@
+# Retire unauthenticated HTTP monitoring.
+server {
+    listen 80;
+    server_name studio.arena76.top 192.168.1.205;
+    if ($host !~ "^(studio\.arena76\.top|192\.168\.1\.205)$") { return 444; }
+    location = / { return 302 https://$host/monitoring; }
+    location = /restreams { return 302 https://$host/#broadcast; }
+    location / { return 302 https://$host$request_uri; }
+}

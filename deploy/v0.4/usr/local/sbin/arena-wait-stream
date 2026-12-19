@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+
+import json
+import sys
+import time
+import urllib.request
+
+if len(sys.argv) != 3:
+    sys.exit("Usage: arena-wait-stream PATH CODEC")
+
+name, codec = sys.argv[1:]
+
+url = (
+    "http://127.0.0.1:9997"
+    "/v3/paths/list?itemsPerPage=100"
+)
+
+opener = urllib.request.build_opener(
+    urllib.request.ProxyHandler({})
+)
+
+deadline = time.monotonic() + 90
+
+print(f"Waiting for {name}: {codec} + AAC", flush=True)
+
+while time.monotonic() < deadline:
+    try:
+        with opener.open(url, timeout=2) as response:
+            items = json.load(response)["items"]
+
+        for path in items:
+            if path["name"] != name:
+                continue
+
+            tracks = path.get("tracks") or []
+
+            if (
+                path.get("ready")
+                and codec in tracks
+                and "MPEG-4 Audio" in tracks
+            ):
+                print(f"Stream ready: {name}", flush=True)
+                sys.exit(0)
+
+    except (OSError, ValueError, KeyError):
+        pass
+
+    time.sleep(2)
+
+sys.exit(f"Stream readiness timeout: {name}")

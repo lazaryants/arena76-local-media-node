@@ -1,0 +1,38 @@
+# LAN-only HTTP development site. Never expose to the public internet.
+server {
+    listen 80;
+    server_name studio.arena76.top 192.168.1.205;
+    allow 127.0.0.1;
+    allow 192.168.1.0/24;
+    deny all;
+
+    access_log /var/log/nginx/arena-studio-access.log;
+    error_log /var/log/nginx/arena-studio-error.log;
+
+    # Preserve the original MediaMTX path and relative playlist/asset URLs.
+    # The allowlist excludes the API, metrics, other cameras and RTMP/WebRTC.
+    location ~ ^/(volleyball[1-6]|curling[12])(-h264)?/ {
+        if ($http_sec_fetch_site = cross-site) { return 403; }
+        limit_except GET { deny all; }
+        proxy_pass http://127.0.0.1:8888;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_read_timeout 60s;
+        add_header X-Frame-Options SAMEORIGIN always;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:8088;
+        proxy_http_version 1.1;
+        proxy_set_header Host 127.0.0.1:8088;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_read_timeout 30s;
+    }
+}

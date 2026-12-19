@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arena76 Local — Пользователи</title><link rel="icon" href="/favicon.svg"><script src="/theme.js"></script>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/portal-login.css"><link rel="stylesheet" href="/portal-users.css"></head>
+<body><header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">🏐</span><div class="brand-copy"><div class="brand-title">Arena76 Local</div><div class="brand-subtitle">Локальный медиасервер</div></div></div>
+<div class="topbar-actions"><nav class="nav-menu"><a href="/monitoring">Мониторинг</a><a href="/#broadcast">Трансляции</a><a href="/#remote">Передача на VPS</a><a class="active" href="/users">Пользователи</a></nav><div class="account-slot"><span class="account-identity" id="accountName"></span></div></div></header>
+<main><div class="page-heading"><div><h1>Пользователи</h1><p>Изменение логина и пароля. Назначение площадок сохраняется.</p></div></div>
+{% if error %}<p class="users-error" role="alert">{{ error }}</p>{% endif %}{% if saved %}<p class="users-success" role="status">Изменения сохранены.</p>{% endif %}
+<div class="users-layout">
+{% for user in users %}
+<section class="user-panel"><h2>{{ {'admin':'Администратор','volleyball':'Волейбол','curling':'Керлинг'}[user.scope] }}</h2>
+<p class="user-state">{{ {'admin':'Все 8 камер и управление сервером','volleyball':'6 камер волейбола','curling':'2 камеры керлинга'}[user.scope] }}</p>
+<form method="post" action="/users">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="scope" value="{{ user.scope }}">
+<div class="form-group"><label for="login-{{ user.scope }}">Логин</label><input class="form-control" id="login-{{ user.scope }}" name="username" value="{{ user.username }}" maxlength="64" pattern="[A-Za-z0-9_-]+" autocomplete="off" required></div>
+<div class="form-group"><label for="pass-{{ user.scope }}">Новый пароль</label><input class="form-control" id="pass-{{ user.scope }}" name="password" type="password" minlength="6" maxlength="256" autocomplete="new-password" placeholder="Оставьте пустым, чтобы не менять"></div>
+<div class="form-group"><label for="repeat-{{ user.scope }}">Повторите пароль</label><input class="form-control" id="repeat-{{ user.scope }}" name="repeat_password" type="password" maxlength="256" autocomplete="new-password"></div>
+<p class="password-policy">От 6 символов. При изменении логина или пароля потребуется новый вход.</p><button class="btn-primary" type="submit">Сохранить</button></form>
+</section>{% endfor %}
+<section class="user-panel"><h2>Наблюдение</h2><p>Без пароля, через кнопку на странице входа. Все 8 камер и состояние вещания, без ссылок и управления.</p></section></div></main>
+<script src="/portal-session.js"></script></body></html>
