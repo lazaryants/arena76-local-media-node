@@ -5,7 +5,7 @@ const nodes=new Map();
 const remoteNodes=new Map(), remoteGroupNodes=new Map();
 let remoteRows=[], remoteAvailable=false;
 let rows=[], available=false, busy=false, polling=false, epoch=0, role="", remoteBusy=false, remotePolling=false, remoteEpoch=0;
-const audioLabels={auto:"Auto — исходный звук или тишина",source:"Source — исходный AAC",silent:"Silent — тишина AAC",none:"None — без звука"};
+const audioLabels={auto:"Авто — звук камеры или тишина",source:"Звук камеры (AAC)",silent:"Тишина (AAC)",none:"Без аудиодорожки"};
 const names=["Волейбол 1","Волейбол 2","Волейбол 3","Волейбол 4","Волейбол 5","Волейбол 6","Керлинг 1","Керлинг 2"];
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n}
 
@@ -125,7 +125,7 @@ function create(item){
         }
     });
     const individual=el("div",undefined,"individual url-actions");
-    const start=el("button","▶ Start","primary"),stop=el("button","■ Stop","stop");
+    const start=el("button","▶ Запустить","primary"),stop=el("button","■ Остановить","stop");
     start.type=stop.type="button";
     start.onclick=()=>action("start",[item.slot]);
     stop.onclick=()=>action("stop",[item.slot]);
@@ -138,11 +138,11 @@ function create(item){
     $("cards").append(card);return {card,check,title,image,status,rate,camera,configured,edit,save,url,form,profileName,audioMode,profileList,openForm,start,stop,lastImage:0,profileSignature:null,loadingProfile:false,diagButton,diagPanel,diagLoading:false};
 }
 const diagnosticLabels={
-    starting:"Запуск Relay",
+    starting:"Запуск ретрансляции",
     audio_source:"Аудио: исходная AAC-дорожка",
     audio_silent:"Аудио: синтетическая тишина AAC",
     audio_none:"Аудио отключено",
-    audio_missing:"В локальном потоке нет AAC; выберите Auto или Silent",
+    audio_missing:"В локальном потоке нет AAC; выберите «Авто» или «Тишина»",
     audio_metadata_unavailable:"Не удалось получить сведения о дорожках MediaMTX",
     audio_source_unavailable:"Локальный H.264-источник не готов",
     bytes_sent:"Передано данных",
@@ -153,7 +153,7 @@ const diagnosticLabels={
     mux_error:"Ошибка объединения аудио и видео",
     unexpected_eos:"Источник или конвейер неожиданно завершился",
     send_timeout:"30 секунд без прогресса отправки данных",
-    worker_failure:"Ошибка запуска или выполнения Relay"
+    worker_failure:"Ошибка службы ретрансляции"
 };
 async function openDiagnostics(slot){
     const n=nodes.get(slot);
@@ -165,7 +165,7 @@ async function openDiagnostics(slot){
         if(!r.ok||!d.ok||!Array.isArray(d.events))throw Error();
         n.diagPanel.replaceChildren();
         n.diagPanel.append(el("strong","Служба: "+d.state+" / "+d.substate),
-            el("small","Результат: "+d.result+" · Перезапуски: "+(d.restarts??"—")));
+            el("small","Результат: "+({success:"успешно","exit-code":"ошибка процесса",timeout:"тайм-аут",unknown:"нет данных"}[d.result]||d.result)+" · Перезапуски: "+(d.restarts??"—")));
         n.diagPanel.append(el("small",d.journal_available?"Последние события (до 30 минут, включая прежние попытки):":"Журнал недоступен"));
         if(d.journal_available&&!d.events.length)n.diagPanel.append(el("small","Нет событий в журнале за выбранный период."));
         for(const e of d.events.slice().reverse()){
@@ -197,7 +197,7 @@ function renderProfiles(n,i){
         choose.setAttribute("aria-label",choose.title);choose.setAttribute("aria-pressed",String(selected));
         choose.onclick=()=>submit({op:"profile_select",slot:i.slot,id:p.id},"Выбор получателя…");
         const info=el("div",undefined,"profile-info");
-        info.append(el("strong",p.name),el("small",p.host||"RTMP"),el("small","Audio: "+(p.audio_mode||"source")));
+        info.append(el("strong",p.name),el("small",p.host||"RTMP"),el("small","Звук: "+({auto:"авто",source:"с камеры",silent:"тишина",none:"без аудиодорожки"}[p.audio_mode||"source"]||"нет данных")));
         const actions=el("div",undefined,"profile-actions");
         const edit=el("button","✎");edit.type="button";edit.dataset.read="true";edit.title="Открыть ссылку / редактировать "+p.name;edit.setAttribute("aria-label",edit.title);edit.onclick=()=>n.openForm(p);
         const remove=el("button","×");remove.type="button";remove.title="Удалить "+p.name;remove.setAttribute("aria-label",remove.title);
@@ -222,7 +222,7 @@ function render(items){
         n.title.textContent=names[i.camera-1]||i.name;
         if(role==="viewer"){
             const remote=i.remote_state==="active"&&i.remote_substate==="running";
-            n.configured.textContent="Arena76 Remote: "+(remote?"Relay запущен":i.remote_state==="inactive"?"Остановлено":i.remote_state==="failed"?"Ошибка":i.remote_state==="activating"?"Подключение":"Неизвестно");
+            n.configured.textContent="Передача на VPS: "+(remote?"запущена":i.remote_state==="inactive"?"Остановлено":i.remote_state==="failed"?"Ошибка":i.remote_state==="activating"?"Подключение":"Неизвестно");
             n.configured.className=remote?"live":"warn";
         }else{
             const selected=i.profiles?.find(p=>p.id===i.selected_profile);
@@ -331,6 +331,7 @@ function initRestreamLayout(){
 function updateView(){
     if(role&&location.hash==="#monitoring"){location.replace("/monitoring");return;}
     const view=location.hash==="#remote"&&role==="admin"?"remote":"broadcast";
+    document.title="Arena76 Local — "+(view==="remote"?"Передача на VPS":"Трансляции");
     $("broadcastSection").hidden=view==="remote";
     $("remoteSection").hidden=view!=="remote";
     document.body.classList.toggle("monitor-only",view==="monitoring");
@@ -368,9 +369,9 @@ function createRemoteCard(camera){
     for(const [target,label] of [["relay","Видео RTMP"],["jpeg","JPEG"]]){
         const line=el("div",undefined,"remote-line"),actions=el("div",undefined,"url-actions");
         const status=el("strong"),meta=el("small");
-        const start=remoteButton("Start",()=>remoteAction(target,"start",[camera]),"primary");
-        const stop=remoteButton("Stop",()=>remoteAction(target,"stop",[camera]),"stop");
-        const auto=remoteButton("Auto",()=>{
+        const start=remoteButton("Запустить",()=>remoteAction(target,"start",[camera]),"primary");
+        const stop=remoteButton("Остановить",()=>remoteAction(target,"stop",[camera]),"stop");
+        const auto=remoteButton("Автозапуск",()=>{
             const info=remoteRows.find(i=>i.camera===camera)?.[target];
             if(!["enabled","disabled"].includes(info?.enabled))return;
             remoteAction(target,info.enabled==="enabled"?"disable":"enable",[camera]);
@@ -385,13 +386,13 @@ function remoteRender(items){
     if(!Array.isArray(items)||items.length!==8||
         new Set(items.map(i=>i?.camera)).size!==8||
         items.some(i=>!Number.isInteger(i?.camera)||i.camera<1||i.camera>8||
-            !i.relay||!i.jpeg))throw Error("Invalid remote status");
+            !i.relay||!i.jpeg))throw Error("Некорректное состояние служб VPS");
     remoteRows=items;
     const groups=$("remoteGroups");
     for(const [target,label] of [["relay","Видео"],["jpeg","JPEG"]]){
         if(!remoteGroupNodes.has(target)){
-            const start=remoteButton("Start all",()=>remoteAction(target,"start",remoteRows.map(i=>i.camera)),"primary");
-            const stop=remoteButton("Stop all",()=>remoteAction(target,"stop",remoteRows.map(i=>i.camera)),"stop");
+            const start=remoteButton("Запустить все",()=>remoteAction(target,"start",remoteRows.map(i=>i.camera)),"primary");
+            const stop=remoteButton("Остановить все",()=>remoteAction(target,"stop",remoteRows.map(i=>i.camera)),"stop");
             groups.append(el("strong",label),start,stop);
             remoteGroupNodes.set(target,{start,stop});
         }
@@ -401,11 +402,11 @@ function remoteRender(items){
         const node=remoteNodes.get(i.camera);
         for(const [target,parts] of node.lines){
             const info=i[target],running=info.state==="active"&&info.substate==="running";
-            setText(parts.status,parts.label+": "+(running?"Running":info.state==="inactive"?"Stopped":info.state));
+            setText(parts.status,parts.label+": "+(running?"Работает":({inactive:"Остановлено",failed:"Ошибка",activating:"Запуск",deactivating:"Остановка",reloading:"Перезагрузка"}[info.state]||"Нет данных")));
             const cls=running?"live":info.state==="failed"?"error":"warn";
             if(parts.status.className!==cls)parts.status.className=cls;
-            setText(parts.meta,"Restarts: "+(info.restarts??"—")+" · Autostart: "+info.enabled);
-            setText(parts.auto,info.enabled==="enabled"?"Auto OFF":info.enabled==="disabled"?"Auto ON":"Auto");
+            setText(parts.meta,"Перезапуски: "+(info.restarts??"—")+" · Автозапуск: "+({enabled:"включён",disabled:"отключён"}[info.enabled]||"нет данных"));
+            setText(parts.auto,info.enabled==="enabled"?"Отключить автозапуск":info.enabled==="disabled"?"Включить автозапуск":"Автозапуск");
         }
     }
     remoteAvailable=true;

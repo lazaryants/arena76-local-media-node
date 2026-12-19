@@ -1,16 +1,16 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Arena76 Local — Monitoring</title><link rel="icon" href="/favicon.svg"><script src="/theme.js"></script><link rel="stylesheet" href="/style.css"></head>
-<body><header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">🏐</span><div class="brand-copy"><div class="brand-title">Arena76 Local</div><div class="brand-subtitle">Local media and broadcasting server</div></div></div>
-<div class="topbar-actions"><nav class="nav-menu"><a href="/" class="active">Monitoring</a><a href="/restreams">Restreams</a></nav><div class="account-slot"><span>Read-only · 0.5.2</span></div></div></header>
-<main><div class="page-heading"><div><h1>Live cameras Arena76</h1><p id="nodeState">Connecting to local server…</p></div><div class="heading-actions"><button class="details-toggle" id="detailsToggle" type="button" aria-pressed="false">Hide details</button><div class="layout-switcher" aria-label="Cards per row"><span>Columns</span><button type="button" data-columns="1">1</button><button type="button" data-columns="2">2</button><button type="button" data-columns="3">3</button><button type="button" data-columns="4">4</button></div></div></div>
-<section class="local-host-panel" aria-label="Server resources">
-<div><span>CPU load 1/5/15 min</span><strong id="hostLoad">—</strong></div>
-<div><span>RAM used</span><strong id="hostRam">—</strong></div>
-<div><span>GPU / temperature</span><strong id="hostGpu">—</strong></div>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arena76 Local — Мониторинг</title><link rel="icon" href="/favicon.svg"><script src="/theme.js"></script><link rel="stylesheet" href="/style.css"></head>
+<body><header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">🏐</span><div class="brand-copy"><div class="brand-title">Arena76 Local</div><div class="brand-subtitle">Локальный медиасервер</div></div></div>
+<div class="topbar-actions"><nav class="nav-menu"><a href="/" class="active">Мониторинг</a><a href="/restreams">Трансляции</a></nav><div class="account-slot"><span>Только просмотр · 0.5.2</span></div></div></header>
+<main><div class="page-heading"><div><h1>Камеры Арены</h1><p id="nodeState">Подключение к серверу…</p></div><div class="heading-actions"><button class="details-toggle" id="detailsToggle" type="button" aria-pressed="false">Скрыть детали</button><div class="layout-switcher" aria-label="Камер в строке"><span>Столбцы</span><button type="button" data-columns="1">1</button><button type="button" data-columns="2">2</button><button type="button" data-columns="3">3</button><button type="button" data-columns="4">4</button></div></div></div>
+<section class="local-host-panel" aria-label="Ресурсы сервера">
+<div><span>CPU · нагрузка за 1/5/15 мин</span><strong id="hostLoad">—</strong></div>
+<div><span>Занято RAM</span><strong id="hostRam">—</strong></div>
+<div><span>GPU / температура</span><strong id="hostGpu">—</strong></div>
 <div><span>NVENC / NVDEC</span><strong id="hostVideo">—</strong></div>
 <div><span>VRAM</span><strong id="hostVram">—</strong></div>
-<div><span>Network (all traffic)</span><strong id="hostNet">—</strong></div>
+<div><span>Сеть · весь трафик</span><strong id="hostNet">—</strong></div>
 </section>
-<div class="local-playback-controls local-global-controls"><button id="allLive" type="button" disabled>All Live</button><button id="allPreview" type="button" disabled>All Preview</button><button id="allH264" type="button" disabled>All H.264</button><button id="allH265" type="button" disabled>All H.265</button><span>HTTP: multiple Live players may exceed browser connection limits.</span></div>
-<div class="grid" id="streamsGrid"><div class="loading-state">Loading streams…</div></div></main><script src="/local.js"></script></body></html>
+<div class="local-playback-controls local-global-controls"><button id="allLive" type="button" disabled>Видео со всех камер</button><button id="allPreview" type="button" disabled>Все превью</button><button id="allH264" type="button" disabled>Все H.264</button><button id="allH265" type="button" disabled>Все H.265</button><span>Если видео тормозит, переключите часть камер на превью.</span></div>
+<div class="grid" id="streamsGrid"><div class="loading-state">Загрузка камер…</div></div></main><script src="/local.js"></script></body></html>

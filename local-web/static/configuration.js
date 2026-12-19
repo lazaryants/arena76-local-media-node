@@ -35,7 +35,8 @@ function render(data){
             n={rate,status,applied,save,apply};nodes.set(i.camera,n);
         }
         n.rate.value=String(i.bitrate);
-        n.status.textContent="Энкодер: "+i.state+" / "+i.substate+(i.state==="active"&&i.substate==="running"&&i.can_apply===false?" · ожидает завершения задания":"");
+        const state=i.state==="active"&&i.substate==="running"?"работает":({inactive:"остановлен",failed:"ошибка",activating:"запуск",deactivating:"остановка"}[i.state]||"статус не подтверждён");
+        n.status.textContent="Энкодер: "+state+(i.state==="active"&&i.substate==="running"&&i.can_apply===false?" · ожидает завершения задания":"");
         n.applied.textContent=i.applied==null?"Активный битрейт: не подтверждён журналом":"Битрейт при запуске: "+(i.applied/1000).toFixed(1)+" Мбит/с"+(i.applied!==i.bitrate?" · ожидает применения":"");
         n.applied.className=i.applied===i.bitrate?"encoding-applied":"encoding-pending";
     }

@@ -371,6 +371,8 @@ body {
 }
 
 .topbar {
+    flex-wrap: wrap;
+    row-gap: 8px;
     align-items: center;
     border-bottom: 1px solid var(--border);
     display: flex;
@@ -418,12 +420,14 @@ body {
 }
 
 .nav-menu {
+    flex-wrap: wrap;
     align-items: center;
     display: flex;
     gap: 4px;
 }
 
 .nav-menu a {
+    overflow-wrap: anywhere;
     border: 1px solid transparent;
     border-radius: 8px;
     color: var(--text-muted);
@@ -445,13 +449,11 @@ body {
     color: var(--primary);
 }
 
-.nav-menu a[hidden] {
-    display: block;
-    pointer-events: none;
-    visibility: hidden;
-}
+.nav-menu a[hidden] { display: none; }
 
 .topbar-actions {
+    flex-wrap: wrap;
+    max-width: 100%;
     align-items: center;
     display: flex;
     gap: 14px;
@@ -739,6 +741,8 @@ body {
 }
 
 .stream-card-header {
+    flex-wrap: wrap;
+    row-gap: 6px;
     align-items: center;
     display: flex;
     justify-content: space-between;
@@ -941,7 +945,7 @@ video {
 
     .nav-menu {
         display: grid;
-        grid-template-columns: repeat(5, 1fr);
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
         width: 100%;
     }
 

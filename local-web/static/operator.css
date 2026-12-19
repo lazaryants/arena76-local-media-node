@@ -35,7 +35,7 @@
 .operator-portal .configured{font-weight:600;color:var(--success)!important}
 .operator-portal .unconfigured{color:var(--warning)!important}
 .operator-portal .individual{margin-top:8px}
-.operator-portal .individual button{flex:1}
+.operator-portal .individual button{flex:1 1 124px;overflow-wrap:anywhere}
 .operator-portal .remote-line{padding:10px 0 2px;border-top:1px solid var(--border);margin-top:7px;display:grid;gap:6px}
 .operator-portal .monitor-only-label{display:none}
 .operator-portal.monitor-only #broadcastSection .toolbar,.operator-portal.monitor-only #broadcastSection .url-button,.operator-portal.monitor-only #broadcastSection .url-editor,.operator-portal.monitor-only #broadcastSection .individual,.operator-portal.monitor-only #broadcastSection input[type=checkbox],.operator-portal.monitor-only #broadcastSection .operator-intro,.operator-portal.monitor-only #broadcastSection .summary>div:nth-child(2),.operator-portal.monitor-only #broadcastSection .configured,.operator-portal.monitor-only #broadcastSection .unconfigured{display:none}
@@ -82,3 +82,5 @@
 .operator-portal .operation-confirm p{white-space:pre-line;overflow-wrap:anywhere;line-height:1.6;margin:0 0 20px;color:var(--text-muted)}
 .operator-portal .operation-confirm-actions{display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap}
 .operator-portal .operation-confirm-actions button{min-width:90px}
+.operator-portal .remote-line button { max-width:100%; overflow-wrap:anywhere; }
+.operator-portal .remote-line .url-actions button:last-child { flex-basis:100%; }

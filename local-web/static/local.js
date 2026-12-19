@@ -21,7 +21,7 @@ function showHost(host, old, seconds) {
     const net = host.network || {};
     const oldnet = old?.network || {};
     const values = {
-        hostLoad: Array.isArray(host.load) ? host.load.map(n=>n.toFixed(2)).join(' / ') + ' · ' + (host.cpu_threads || unknown) + ' threads' : unknown,
+        hostLoad: Array.isArray(host.load) ? host.load.map(n=>n.toFixed(2)).join(' / ') + ' · ' + 'потоки: ' + (host.cpu_threads || unknown) : unknown,
         hostRam: ram,
         hostGpu: fmt(gpu.gpu, '%') + ' · ' + fmt(gpu.temperature, ' °C'),
         hostVideo: 'ENC ' + fmt(gpu.encoder, '%') + ' / DEC ' + fmt(gpu.decoder, '%'),
@@ -32,12 +32,17 @@ function showHost(host, old, seconds) {
 }
 
 
+function displayCameraName(name) {
+    return String(name || "").replace(/^Volleyball (\d+)$/, "Волейбол $1").replace(/^Curling (\d+)$/, "Керлинг $1");
+}
+
 function cardFor(camera) {
+    const cameraLabel = displayCameraName(camera.name);
     if (cards.has(camera.id)) return cards.get(camera.id);
     if (!cards.size) grid.replaceChildren();
     const card = document.createElement("article");
     card.className = "stream-card";
-    card.innerHTML = '<div class="stream-card-header"><div class="stream-title"><span class="stream-emoji"></span><span class="stream-name"></span></div><span class="status stale">Unknown</span></div><div class="video-container"><img alt="" style="width:100%;height:100%;object-fit:contain"><span class="preview-message" style="position:absolute;inset:0;display:grid;place-items:center;color:#fff;text-align:center;padding:12px">Preview unavailable</span></div><div class="stream-details"><div class="detail-panel"><div class="panel-title">Local input</div><div class="tech-row"><span class="tech-label">MediaMTX path</span><span class="tech-value path"></span></div><div class="tech-row"><span class="tech-label">Source</span><span class="tech-value source"></span></div></div><div class="detail-panel"><div class="panel-title">Encoder / preview</div><div class="tech-row"><span class="tech-label">Worker</span><span class="tech-value worker"></span></div><div class="tech-row"><span class="tech-label">JPEG age</span><span class="tech-value age"></span></div><div class="tech-row remote-monitor-detail"><span class="tech-label">VPS delivery</span><span class="tech-value">Not verified</span></div></div></div>';
+    card.innerHTML = '<div class="stream-card-header"><div class="stream-title"><span class="stream-emoji"></span><span class="stream-name"></span></div><span class="status stale">Нет данных</span></div><div class="video-container"><img alt="" style="width:100%;height:100%;object-fit:contain"><span class="preview-message" style="position:absolute;inset:0;display:grid;place-items:center;color:#fff;text-align:center;padding:12px">Превью недоступно</span></div><div class="stream-details"><div class="detail-panel"><div class="panel-title">Входной поток</div><div class="tech-row"><span class="tech-label">Путь MediaMTX</span><span class="tech-value path"></span></div><div class="tech-row"><span class="tech-label">Источник</span><span class="tech-value source"></span></div></div><div class="detail-panel"><div class="panel-title">Энкодер и превью</div><div class="tech-row"><span class="tech-label">Служба</span><span class="tech-value worker"></span></div><div class="tech-row"><span class="tech-label">Возраст JPEG</span><span class="tech-value age"></span></div><div class="tech-row remote-monitor-detail"><span class="tech-label">Приём на VPS</span><span class="tech-value">Не проверяется</span></div></div></div>';
     const inputPanel = card.querySelector(".detail-panel");
     const workerPanel = card.querySelectorAll(".detail-panel")[1];
     function detail(panel, label, cls) {
@@ -52,32 +57,32 @@ function cardFor(camera) {
         row.append(key, value);
         panel.append(row);
     }
-    detail(inputPanel, "Codecs", "codecs");
-    detail(inputPanel, "Resolution", "resolution");
-    detail(inputPanel, "Input rate", "input-rate");
-    detail(inputPanel, "Local H.264", "h264-ready");
-    detail(inputPanel, "H.264 rate (local)", "h264-rate");
-    detail(workerPanel, "Encoder restarts / uptime", "restarts");
-    detail(workerPanel, "NVENC FPS / latency", "nvenc");
-    detail(workerPanel, "VPS Relay process", "relay");
-    detail(workerPanel, "JPEG Upload process", "uploader");
+    detail(inputPanel, "Кодеки", "codecs");
+    detail(inputPanel, "Разрешение", "resolution");
+    detail(inputPanel, "Входной битрейт", "input-rate");
+    detail(inputPanel, "Локальный H.264", "h264-ready");
+    detail(inputPanel, "Битрейт H.264", "h264-rate");
+    detail(workerPanel, "Перезапуски / время работы", "restarts");
+    detail(workerPanel, "NVENC FPS / задержка", "nvenc");
+    detail(workerPanel, "Отправка на VPS", "relay");
+    detail(workerPanel, "Отправка JPEG", "uploader");
     const container = card.querySelector(".video-container");
     const toolbar = document.createElement("div");
     toolbar.className = "local-playback-controls";
     const mode = document.createElement("button");
     mode.type = "button";
-    mode.textContent = "Live";
+    mode.textContent = "Видео";
     mode.setAttribute("aria-pressed", "false");
     const retry = document.createElement("button");
     retry.type = "button";
-    retry.textContent = "Reconnect";
+    retry.textContent = "Переподключить";
     retry.hidden = true;
     const note = document.createElement("span");
-    note.textContent = "JPEG preview";
+    note.textContent = "Превью JPEG";
     const codecGroup = document.createElement("div");
     codecGroup.className = "local-codec-group";
     codecGroup.setAttribute("role", "group");
-    codecGroup.setAttribute("aria-label", "Live video codec");
+    codecGroup.setAttribute("aria-label", "Кодек видео");
     let selectedCodec = "H264";
     const codecButtons = new Map();
     for (const value of ["H264", "H265"]) {
@@ -93,7 +98,7 @@ function cardFor(camera) {
     container.after(toolbar);
     let frame = null;
     let retryTimer = null;
-    // Only the eight known MediaMTX paths can be requested.
+    // Only the eight known Путь MediaMTXs can be requested.
     const path = camera.id <= 6 ? "volleyball" + camera.id : "curling" + (camera.id - 6);
     function stopLive() {
         clearTimeout(retryTimer);
@@ -104,7 +109,7 @@ function cardFor(camera) {
         stopLive();
         const player = document.createElement("iframe");
         player.className = "local-hls-player";
-        player.title = camera.name + " live HLS " + selectedCodec;
+        player.title = cameraLabel + " · видео HLS " + selectedCodec;
         player.allow = "autoplay; fullscreen; picture-in-picture";
         player.allowFullscreen = true;
         player.setAttribute("scrolling", "no");
@@ -115,22 +120,22 @@ function cardFor(camera) {
             // The built-in player handles stream reconnection itself.
             try {
                 if (!player.contentDocument?.querySelector("video")) {
-                    note.textContent = "Player unavailable — retrying";
+                    note.textContent = "Плеер недоступен. Повторяем подключение…";
                     retryTimer = setTimeout(() => { if (frame === player) startLive(); }, 5000);
                 } else {
-                    note.textContent = selectedCodec + " HLS · use player controls for sound";
+                    note.textContent = selectedCodec + " HLS · звук включается в плеере";
                 }
-            } catch (_) { note.textContent = selectedCodec + " HLS · use player controls for sound"; }
+            } catch (_) { note.textContent = selectedCodec + " HLS · звук включается в плеере"; }
         });
         const livePath = path + (selectedCodec === "H264" ? "-h264" : "");
         player.src = "/" + livePath + "/?controls=true&muted=true&autoplay=true&playsInline=true";
-        note.textContent = "Opening HLS…";
+        note.textContent = "Подключение к HLS…";
         container.append(player);
     }
     function setLive(live) {
         if (live === card.classList.contains("local-live")) return;
         card.classList.toggle("local-live", live);
-        mode.textContent = live ? "Preview" : "Live";
+        mode.textContent = live ? "Превью" : "Видео";
         mode.setAttribute("aria-pressed", String(live));
         retry.hidden = !live;
         if (live) {
@@ -140,7 +145,7 @@ function cardFor(camera) {
             startLive();
         } else {
             stopLive();
-            note.textContent = "JPEG preview";
+            note.textContent = "Превью JPEG";
             refresh();
         }
     }
@@ -159,7 +164,7 @@ function cardFor(camera) {
         if (card.classList.contains("local-live")) startLive();
     });
     card.querySelector(".stream-emoji").textContent = camera.id <= 6 ? "🏐" : "🥌";
-    card.querySelector(".stream-name").textContent = camera.name;
+    card.querySelector(".stream-name").textContent = cameraLabel;
     card.querySelector(".path").textContent = camera.path;
     grid.append(card);
     cards.set(camera.id, card);
@@ -172,7 +177,7 @@ function duration(seconds) {
     const days = Math.floor(whole / 86400);
     const hours = Math.floor(whole / 3600) % 24;
     const minutes = Math.floor(whole / 60) % 60;
-    return (days ? days + "d " : "") + hours + "h " + minutes + "m " + whole % 60 + "s";
+    return (days ? days + " д " : "") + hours + " ч " + minutes + " мин " + whole % 60 + " с";
 }
 
 function healthText(card, selector, text, state) {
@@ -183,7 +188,7 @@ function healthText(card, selector, text, state) {
 }
 
 function processText(info) {
-    if (!info || info.state === "unknown") return "Unknown";
+    if (!info || info.state === "unknown") return "Нет данных";
     return info.state + (info.substate && info.substate !== "unknown" ? " / " + info.substate : "")
         + " · R " + (info.restarts ?? unknown);
 }
@@ -201,14 +206,14 @@ function refreshCamera(camera) {
     const healthy = camera.source_ready === true;
     const offline = camera.source_ready === false;
     status.className = "status " + (healthy ? "online" : offline ? "offline" : "stale");
-    status.textContent = healthy ? "Source ready" : offline ? "Source offline" : "Unknown";
-    card.querySelector(".source").textContent = camera.source_ready === null ? "Unknown" : camera.source_ready ? "Ready" : "Not ready";
+    status.textContent = healthy ? "Источник готов" : offline ? "Нет сигнала" : "Нет данных";
+    card.querySelector(".source").textContent = camera.source_ready === null ? "Нет данных" : camera.source_ready ? "Готов" : "Не готов";
     healthText(card, ".worker", camera.worker + (camera.worker_substate ? " / " + camera.worker_substate : ""), processColor(camera.encoder));
     card.querySelector(".restarts").textContent = (camera.restarts ?? unknown) + " · " + duration(camera.encoder?.uptime);
     healthText(card, ".relay", processText(camera.relay), processColor(camera.relay));
     healthText(card, ".uploader", processText(camera.uploader), processColor(camera.uploader));
     const h264 = camera.h264 || {};
-    healthText(card, ".h264-ready", h264.ready === true ? "Ready" : h264.ready === false ? "Not ready" : "Unknown", h264.ready === true ? "good" : "warning");
+    healthText(card, ".h264-ready", h264.ready === true ? "Готов" : h264.ready === false ? "Не готов" : "Нет данных", h264.ready === true ? "good" : "warning");
     const nvenc = camera.nvenc;
     card.querySelector(".nvenc").textContent = Number.isFinite(nvenc?.fps)
         ? nvenc.fps + " FPS / " + (Number.isFinite(nvenc.latency_ms) && nvenc.fps > 0 ? nvenc.latency_ms.toFixed(2) + " ms" : unknown)
@@ -222,20 +227,20 @@ function refreshCamera(camera) {
     const oldH264 = old?.h264;
     card.querySelector(".h264-rate").textContent = h264.ready && oldH264?.ready && h264.ready_time === oldH264.ready_time
         ? rate(h264.inbound_bytes, oldH264.inbound_bytes, seconds) : unknown;
-    healthText(card, ".age", camera.preview_age === null ? "Unavailable" : camera.preview_age + " s", fresh ? "good" : "warning");
+    healthText(card, ".age", camera.preview_age === null ? "Недоступно" : camera.preview_age + " s", fresh ? "good" : "warning");
     if (card.classList.contains("local-live")) return;
     const img = card.querySelector("img");
     const message = card.querySelector(".preview-message");
     if (camera.preview_age !== null) {
-        img.onload = () => { img.style.visibility = "visible"; message.style.display = fresh ? "none" : "grid"; message.textContent = "Stale preview"; };
-        img.onerror = () => { img.style.visibility = "hidden"; message.style.display = "grid"; message.textContent = "Preview unavailable"; };
+        img.onload = () => { img.style.visibility = "visible"; message.style.display = fresh ? "none" : "grid"; message.textContent = "Превью устарело"; };
+        img.onerror = () => { img.style.visibility = "hidden"; message.style.display = "grid"; message.textContent = "Превью недоступно"; };
         img.src = "/preview/" + camera.id + ".jpg?t=" + Date.now();
     } else {
         img.onload = img.onerror = null;
         img.removeAttribute("src");
         img.style.visibility = "hidden";
         message.style.display = "grid";
-        message.textContent = "Preview unavailable";
+        message.textContent = "Превью недоступно";
     }
 }
 
@@ -244,9 +249,10 @@ async function refresh() {
     busy = true;
     try {
         const response = await (window.arenaApi || fetch)("/api/status", {cache: "no-store", signal: AbortSignal.timeout(12000)});
-        if (!response.ok) throw Error("Status unavailable");
+        if (!response.ok) throw Error("Нет данных о состоянии");
         const data = await response.json();
-        node.textContent = "MediaMTX: " + data.mediamtx + " · API: " + (data.api_available ? "available" : "unavailable") + (document.body.classList.contains("scoped-monitor")?"":" · VPS delivery not verified");
+        const mediaState = {active:"работает", inactive:"остановлен", failed:"ошибка", activating:"запускается", deactivating:"останавливается"};
+        node.textContent = "MediaMTX: " + (mediaState[data.mediamtx] || "нет данных") + " · API: " + (data.api_available ? "доступен" : "недоступен");
         sample = data;
         showHost(data.host, previous?.host, data.sample_time - previous?.sample_time);
         data.cameras.forEach(refreshCamera);
@@ -256,14 +262,14 @@ async function refresh() {
         document.getElementById("allH264").disabled = false;
         document.getElementById("allH265").disabled = false;
     } catch (error) {
-        node.textContent = "Local status unavailable — last values are not current";
+        node.textContent = "Сервер недоступен. Данные не обновляются.";
         showHost(null, null, 0);
         previous = null;
         sample = null;
         for (const card of cards.values()) {
             const status = card.querySelector(".status");
             status.className = "status stale";
-            status.textContent = "Unknown";
+            status.textContent = "Нет данных";
             for (const cls of [".source",".worker",".age",".restarts",".codecs",".resolution",".input-rate",".h264-ready",".h264-rate",".nvenc",".relay",".uploader"]) healthText(card, cls, unknown, null);
         }
     } finally { busy = false; }
@@ -278,7 +284,7 @@ let layoutPrefix = "arena-local-";
 let defaultColumns = "4";
 function setDetails(hidden) {
     grid.classList.toggle("details-hidden",hidden);
-    toggle.textContent = hidden ? "Show details" : "Hide details";
+    toggle.textContent = hidden ? "Подробнее" : "Скрыть детали";
     toggle.setAttribute("aria-pressed", String(hidden));
 }
 function setColumns(value) {
@@ -321,8 +327,8 @@ if(window.arenaSession){
         if(hostPanel)hostPanel.hidden=!admin;
         if(remoteNav)remoteNav.hidden=!admin;
         document.body.classList.toggle("scoped-monitor",!admin);
-        if(title)title.textContent=admin?"Live cameras Arena76":username==="volleyball"?"Мониторинг — Волейбол":username==="curling"?"Мониторинг — Керлинг":"Мониторинг — Все площадки";
+        if(title)title.textContent=admin?"Камеры Арены":username==="volleyball"?"Мониторинг — Волейбол":username==="curling"?"Мониторинг — Керлинг":"Мониторинг — Все площадки";
         loadLayout();
         startMonitoring();
-    }).catch(()=>{node.textContent="Session unavailable";});
+    }).catch(()=>{node.textContent="Сессия недоступна";});
 }else startMonitoring();

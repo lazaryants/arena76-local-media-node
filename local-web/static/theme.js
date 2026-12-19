@@ -2,10 +2,10 @@
     let STORAGE_KEY = 'arena-ui-theme';
     let defaultTheme = 'dark';
     const THEMES = {
-        dark: { icon: '☾', label: 'Dark' },
-        ice: { icon: '❄', label: 'Ice' },
-        sand: { icon: '◉', label: 'Sand' },
-        padel: { icon: '▦', label: 'Padel' },
+        dark: { icon: '☾', label: 'Тёмная' },
+        ice: { icon: '❄', label: 'Лёд' },
+        sand: { icon: '◉', label: 'Песок' },
+        padel: { icon: '▦', label: 'Падел' },
     };
 
     function normalizeTheme(value) {
@@ -34,8 +34,8 @@
 
         document.querySelectorAll('[data-theme-toggle]').forEach(button => {
             button.textContent = metadata.icon;
-            button.setAttribute('aria-label', `Theme: ${metadata.label}`);
-            button.title = `Theme: ${metadata.label}`;
+            button.setAttribute('aria-label', `Тема: ${metadata.label}`);
+            button.title = `Тема: ${metadata.label}`;
         });
 
         document.querySelectorAll('[data-theme-option]').forEach(option => {

@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="ru">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Arena76 Local — Users</title><link rel="icon" href="/favicon.svg"><script src="/theme.js"></script>
+<title>Arena76 Local — Пользователи</title><link rel="icon" href="/favicon.svg"><script src="/theme.js"></script>
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/portal-login.css"><link rel="stylesheet" href="/portal-users.css"></head>
-<body><header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">🏐</span><div class="brand-copy"><div class="brand-title">Arena76 Local</div><div class="brand-subtitle">Local media and broadcasting server</div></div></div>
-<div class="topbar-actions"><nav class="nav-menu"><a href="/monitoring">Monitoring</a><a href="/#broadcast">Restreams</a><a href="/#remote">Arena76 Remote</a><a class="active" href="/users">Users</a></nav><div class="account-slot"><span class="account-identity" id="accountName"></span></div></div></header>
+<body><header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">🏐</span><div class="brand-copy"><div class="brand-title">Arena76 Local</div><div class="brand-subtitle">Локальный медиасервер</div></div></div>
+<div class="topbar-actions"><nav class="nav-menu"><a href="/monitoring">Мониторинг</a><a href="/#broadcast">Трансляции</a><a href="/#remote">Передача на VPS</a><a class="active" href="/users">Пользователи</a></nav><div class="account-slot"><span class="account-identity" id="accountName"></span></div></div></header>
 <main><div class="page-heading"><div><h1>Пользователи</h1><p>Изменение логина и пароля. Назначение площадок сохраняется.</p></div></div>
 {% if error %}<p class="users-error" role="alert">{{ error }}</p>{% endif %}{% if saved %}<p class="users-success" role="status">Изменения сохранены.</p>{% endif %}
 <div class="users-layout">
